@@ -10,6 +10,18 @@
   let remotes = 0;
 
   const app = $('#app');
+  /* The selection is our own (class "kf"), not browser focus: it shows even when the TV
+     browser window isn't focused, which is the case while a remote drives it. */
+  let CUR = null;
+  function cur() { return CUR && CUR.isConnected ? CUR : null; }
+  function setCur(el, noScroll) {
+    if (!el) return;
+    if (CUR && CUR !== el) CUR.classList.remove('kf');
+    CUR = el;
+    el.classList.add('kf');
+    try { el.focus({ preventScroll: true }); } catch {}
+    if (!noScroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  }
   const HOLD_MS = 600;
 
   // ------------------------------------------------------------------ data
@@ -37,16 +49,18 @@
     const p = [{ id: 'home', icon: 'home', label: 'Home' }, { id: 'apps', icon: 'apps', label: 'Apps' }];
     if (S.settings.weather.show_on_media) p.push({ id: 'weather', icon: 'partly_cloudy_day', label: 'Weather' });
     if (S.settings.news.show_on_media) p.push({ id: 'news', icon: 'newspaper', label: 'News' });
+    if (allCams().length) p.push({ id: 'cameras', icon: 'videocam', label: 'Cameras' });
+    p.push({ id: 'files', icon: 'folder_open', label: 'Files' });
     if (S.ha.enabled) {
       const f = S.ha.features;
-      if (f.cameras || f.detections) p.push({ id: 'cameras', icon: 'videocam', label: 'Cameras' });
+      if (f.detections && !allCams().length) p.push({ id: 'cameras', icon: 'videocam', label: 'Cameras' });
       if (f.lights) p.push({ id: 'lights', icon: 'lightbulb', label: 'Lights' });
       if (f.thermostats) p.push({ id: 'climate', icon: 'thermostat', label: 'Climate' });
       if (f.music) p.push({ id: 'music', icon: 'music_note', label: 'Music' });
     }
     return p;
   }
-  const TITLES = { home: 'Home', apps: 'Apps', weather: 'Weather', news: 'News', cameras: 'Cameras', lights: 'Lights', climate: 'Climate', music: 'Music', store: 'Google Play' };
+  const TITLES = { home: 'Home', apps: 'Apps', weather: 'Weather', news: 'News', cameras: 'Cameras', lights: 'Lights', climate: 'Climate', music: 'Music', files: 'Files', store: 'Google Play' };
 
   function renderRail() {
     const r = $('#rail');
@@ -72,7 +86,7 @@
       case 'thermostats': return haOn('thermostats') && HA.thermostats && HA.thermostats.length;
       case 'music': return haOn('music') && HA.music;
       case 'detections': return haOn('detections') && HA.detections;
-      case 'cameras': return haOn('cameras') && HA.cameras && HA.cameras.length;
+      case 'cameras': return allCams().length > 0;
       case 'lights': return haOn('lights') && HA.lights && HA.lights.length;
     }
     return false;
@@ -140,8 +154,9 @@
         <div class="dets">${list.map((d, i) => detTile(d, i)).join('') || '<div class="empty">No detections</div>'}</div>`;
     },
     cameras() {
-      return `<h4><span class="ms">videocam</span>Cameras${HA.demo ? ' <span class="demo">DEMO</span>' : ''}<small>${HA.cameras.length}</small></h4>
-        <div class="cams">${HA.cameras.slice(0, 4).map(c => camTile(c)).join('')}</div>`;
+      const list = allCams();
+      return `<h4><span class="ms">videocam</span>Cameras${HA && HA.demo && haOn('cameras') ? ' <span class="demo">DEMO</span>' : ''}<small>${list.length}</small></h4>
+        <div class="cams">${list.slice(0, 4).map(c => camTile(c)).join('')}</div>`;
     },
     lights() {
       return `<h4><span class="ms">lightbulb</span>Quick lights${HA.demo ? ' <span class="demo">DEMO</span>' : ''}<small>${HA.lights.filter(l => l.on).length} on</small></h4>
@@ -153,7 +168,13 @@
     return `<div class="tilew" tabindex="0" data-f data-k="${where}-app-${esc(a.id)}" data-act="launch:${esc(a.id)}" data-hold="app:${esc(a.id)}">${tileHTML(a)}<div class="nm">${esc(a.name)}</div></div>`;
   }
   const bucket = s => Math.floor(Date.now() / (s * 1000));
-  const camSrc = (e, s = 10) => `/api/ha/camera/${encodeURIComponent(e)}?t=${bucket(s)}`;
+  const camSrc = (e, s = 10) => e.startsWith('amp:') ? `/api/cams/${encodeURIComponent(e.slice(4))}/snapshot?t=${bucket(s)}` : `/api/ha/camera/${encodeURIComponent(e)}?t=${bucket(s)}`;
+  /* cameras from Home Assistant (UniFi Protect etc.) plus ONVIF/RTSP cameras added directly */
+  function allCams() {
+    const out = haOn('cameras') && HA.cameras ? HA.cameras.slice() : [];
+    for (const c of (S && S.cameras) || []) if (c.enabled !== false) out.push({ entity: 'amp:' + c.id, name: c.name, direct: true });
+    return out;
+  }
   function camTile(c, big) {
     return `<div class="cam" tabindex="0" data-f data-k="cam-${esc(c.entity)}" data-act="cam:${esc(c.entity)}"><img data-cam="${esc(c.entity)}" src="${camSrc(c.entity)}" alt=""><span class="lb">${esc(c.name)}</span></div>`;
   }
@@ -237,8 +258,8 @@
           <span class="src">${esc(n.source)}</span><div class="t">${esc(n.title)}</div>${i === 0 && n.summary ? `<p>${esc(n.summary)}</p>` : ''}<small>${ago(n.ts)}</small></div>`).join('')}</div>`}`;
     },
     cameras() {
-      if (!HA) return '<div class="empty">Loading…</div>';
-      return `${haOn('cameras') ? `<h1 class="ttl">Cameras ${HA.demo ? '<span class="demo">DEMO</span>' : ''}</h1><div class="campg">${HA.cameras.map(c => camTile(c, true)).join('')}</div>` : ''}
+      const list = allCams();
+      return `${list.length ? `<h1 class="ttl">Cameras ${HA && HA.demo && haOn('cameras') ? '<span class="demo">DEMO</span>' : ''}</h1><div class="campg">${list.map(c => camTile(c, true)).join('')}</div>` : ''}
         ${haOn('detections') ? `<div class="sect" style="margin-top:2rem"><span class="ms">frame_person</span>Detections
         <span class="fil">${['all', 'person', 'vehicle', 'animal', 'package'].map(k => `<button class="fch${detFilter === k ? ' on' : ''}" tabindex="0" data-f data-k="pdetf-${k}" data-act="detf:${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</span></div>
         <div class="dets">${detsInner()}</div>` : ''}`;
@@ -276,26 +297,35 @@
   };
   let STORE = null;
 
+  /* hooks for the page modules (weather, news, files) loaded after this file */
+  const M = window.AMPM = {
+    PAGE, CARD, acts: {}, keys: [], overlays: [], closers: [], after: {},
+    get S() { return S; }, get WX() { return WX; }, get page() { return page; },
+    render: (...a) => render(...a), setCur: (...a) => setCur(...a), cur: () => cur(), go: p => go(p),
+    closeOverlays: () => closeOverlays(), anyOverlay: () => anyOverlay(), restoreFocus: k => restoreFocus(k),
+  };
+
   // ------------------------------------------------------------------ render
   function render(keepFocus = true) {
-    const k = keepFocus && document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
+    const k = keepFocus && cur() ? cur().dataset.k : null;
     if (!pages().some(p => p.id === page) && page !== 'store') page = 'home';
     renderRail();
     $('#crumbTitle').textContent = TITLES[page] || '';
     $('#crumbSmall').textContent = page === 'home' ? greet() : S.settings.device_name;
     const p = $('#page');
     p.innerHTML = `<div class="pg">${PAGE[page]()}</div>`;
+    if (M.after[page]) M.after[page]();
     restoreFocus(k);
     if (move) markLift();
   }
   function restoreFocus(k) {
     let el = k && $(`[data-k="${CSS.escape(k)}"]`);
     if (!el) el = $('#page [data-f]') || $('#rail [data-f]');
-    if (el) el.focus({ preventScroll: false });
+    if (el) setCur(el);
   }
   /* refresh just the HA-driven pieces without losing focus */
   function refreshSlots() {
-    const k = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
+    const k = cur() ? cur().dataset.k : null;
     if (page === 'home') {
       for (const id of ['greeting', 'thermostats', 'music', 'detections', 'lights']) {
         const el = $(`[data-slot="${id}"]`);
@@ -308,7 +338,7 @@
       if (page === 'cameras') { const d = $('.dets'); if (d) d.innerHTML = detsInner(); }
       else $('#page .pg').innerHTML = PAGE[page]();
     }
-    if (k) { const el = $(`[data-k="${CSS.escape(k)}"]`); if (el && document.activeElement !== el) el.focus({ preventScroll: true }); }
+    if (k) { const el = $(`[data-k="${CSS.escape(k)}"]`); if (el && cur() !== el) setCur(el, true); }
   }
 
   function go(p) {
@@ -322,18 +352,18 @@
 
   // ------------------------------------------------------------------ spatial navigation
   function focusables() {
-    const layer = !$('#holdMenu').hidden ? $('#holdMenu') : !$('#drawer').hidden ? $('#drawer') : !$('#modal').hidden ? $('#modal') : null;
+    const layer = $('.player,.iview') || (!$('#holdMenu').hidden ? $('#holdMenu') : !$('#drawer').hidden ? $('#drawer') : !$('#modal').hidden ? $('#modal') : null);
     const root = layer || document;
     return $$('[data-f]', root).filter(el => {
-      if (!layer && el.closest('.sheet,.modal,.drawer')) return false;
+      if (!layer && el.closest('.sheet,.modal,.drawer,.player,.iview')) return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
   }
   function nav(dir) {
     const els = focusables();
-    const cur = document.activeElement;
-    if (!els.includes(cur)) { els[0] && els[0].focus(); return; }
+    const cur = CUR;
+    if (!els.includes(cur)) { els[0] && setCur(els[0]); return; }
     const a = cur.getBoundingClientRect();
     const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     let best = null, bs = Infinity;
@@ -350,8 +380,7 @@
       if (score < bs) { bs = score; best = el; }
     }
     if (best) {
-      best.focus({ preventScroll: true });
-      best.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      setCur(best);
     }
   }
 
@@ -410,6 +439,7 @@
       case 'dark': return saveLayout({ dark: !S.settings.dark }).then(() => { S.settings.dark = !S.settings.dark; AMP.applyTheme(document.body, S.settings); openDrawer(); });
       case 'hold': return holdAction(x);
       case 'close': return closeOverlays();
+      default: if (M.acts[cmd]) return M.acts[cmd](x, y, el, a);
     }
   }
 
@@ -443,7 +473,7 @@
     $('#holdHideLbl').textContent = 'Hide';
     $$('#holdMenu [data-hold]').forEach(b => b.dataset.act = 'hold:' + b.dataset.hold);
     $('#holdMenu').hidden = false;
-    $('#holdMenu [data-f]').focus();
+    setCur($('#holdMenu [data-f]'));
   }
   function holdAction(x) {
     $('#holdMenu').hidden = true;
@@ -489,7 +519,7 @@
     render(false);
     const sel = move.kind === 'app' ? `.tilew[data-hold="app:${CSS.escape(move.id)}"]` : `.card-wrap[data-hold="card:${CSS.escape(move.id)}"]`;
     const el = $(sel);
-    if (el) (el.matches('[data-f]') ? el : (el.querySelector('[data-f]') || el)).focus({ preventScroll: true });
+    if (el) setCur(el.matches('[data-f]') ? el : (el.querySelector('[data-f]') || el), true);
     markLift();
   }
   function endMove() {
@@ -514,10 +544,12 @@
 
   // ------------------------------------------------------------------ overlays
   function closeOverlays() {
+    const big = $('#camBig'); if (big) big.src = '';  // stops a live MJPEG feed
+    M.closers.forEach(f => f());
     $('#modal').hidden = true; $('#drawer').hidden = true; $('#holdMenu').hidden = true;
     clearInterval(camTimer);
   }
-  function anyOverlay() { return !$('#modal').hidden || !$('#drawer').hidden || !$('#holdMenu').hidden; }
+  function anyOverlay() { return !$('#modal').hidden || !$('#drawer').hidden || !$('#holdMenu').hidden || M.overlays.some(f => f()); }
   function openStory(topic, i) {
     const n = (NEWS[topic] || [])[i];
     if (!n) return;
@@ -527,17 +559,19 @@
       <button class="btn" tabindex="0" data-f data-k="m-next" data-act="read:${topic}:${i + 1}">Next<span class="ms">chevron_right</span></button>
       <button class="btn ghost" tabindex="0" data-f data-k="m-close" data-act="close">Close</button></div>`;
     $('#modal').hidden = false;
-    $('#mCard [data-k="m-next"]').focus();
+    setCur($('#mCard [data-k="m-next"]'));
   }
   let camTimer;
   function openCam(ent, label) {
-    const c = (HA.cameras || []).find(c => c.entity === ent) || { name: ent };
-    $('#mCard').innerHTML = `<div class="src">${esc(label || c.name)}${HA.demo ? ' · DEMO' : ''}</div><img class="cambig" id="camBig" src="${camSrc(ent, 2)}" alt="" style="margin-top:1rem">
-      <div style="margin-top:1rem;display:flex;gap:.8rem"><button class="btn ghost" tabindex="0" data-f data-k="m-close" data-act="close">Close</button><span class="muted" style="align-self:center">Snapshot refreshes every 2 seconds</span></div>`;
+    const c = allCams().find(c => c.entity === ent) || { name: ent };
+    const direct = ent.startsWith('amp:');
+    const live = direct ? `/api/cams/${encodeURIComponent(ent.slice(4))}/mjpeg?t=${Date.now()}` : camSrc(ent, 2);
+    $('#mCard').innerHTML = `<div class="src">${esc(label || c.name)}${!direct && HA && HA.demo ? ' · DEMO' : ''}</div><img class="cambig" id="camBig" src="${live}" alt="" style="margin-top:1rem;background:#111;min-height:20rem">
+      <div style="margin-top:1rem;display:flex;gap:.8rem"><button class="btn ghost" tabindex="0" data-f data-k="m-close" data-act="close">Close</button><span class="muted" style="align-self:center">${direct ? 'Live feed through VLC' : 'Snapshot refreshes every 2 seconds'}</span></div>`;
     $('#modal').hidden = false;
-    $('#mCard [data-f]').focus();
+    setCur($('#mCard [data-f]'));
     clearInterval(camTimer);
-    camTimer = setInterval(() => { const im = $('#camBig'); if (im) im.src = camSrc(ent, 2); else clearInterval(camTimer); }, 2000);
+    if (!direct) camTimer = setInterval(() => { const im = $('#camBig'); if (im) im.src = camSrc(ent, 2); else clearInterval(camTimer); }, 2000);
   }
   function openDrawer() {
     const hidC = S.home_cards.filter(c => c.hidden);
@@ -552,9 +586,9 @@
       <div class="qr" style="margin-top:1rem"><span class="ms">smartphone</span> On a phone or PC on the same Wi-Fi, open<br><b>http://${esc(ip)}</b><br>to use the Remote or Configuration Dashboard.</div>
       <div style="margin-top:1rem"><button class="btn ghost" tabindex="0" data-f data-k="d-close" data-act="close">Close</button></div>`;
     $('#drawer').hidden = false;
-    const k = document.activeElement && document.activeElement.dataset.k;
+    const k = cur() && cur().dataset.k;
     const el = (k && $(`#drawer [data-k="${CSS.escape(k)}"]`)) || $('#drawer [data-f]');
-    el.focus();
+    setCur(el);
   }
 
   // ------------------------------------------------------------------ input
@@ -563,7 +597,7 @@
     if (move) return endMove();
     if (anyOverlay()) { closeOverlays(); restoreFocus(holdTarget && holdTarget.k); return; }
     if (page !== 'home') return go('home');
-    const first = $('#page [data-f]'); if (first) first.focus();
+    const first = $('#page [data-f]'); if (first) setCur(first);
   }
   function home() {
     if (!$('#launch').hidden) { api('/api/close', {}); hideLaunch(); }
@@ -573,6 +607,7 @@
   }
   function handle(action, value) {
     document.body.classList.add('nocur');
+    for (const h of M.keys) if (h(action, value)) return;  // player / viewer / page extensions
     if (!$('#launch').hidden && !['back', 'home'].includes(action)) return; // app is in front
     if (move) {
       if (['up', 'down', 'left', 'right'].includes(action)) return moveStep(action);
@@ -580,14 +615,14 @@
     }
     switch (action) {
       case 'up': case 'down': case 'left': case 'right': return nav(action);
-      case 'ok': return act(document.activeElement);
-      case 'ok_hold': return hold(document.activeElement);
+      case 'ok': return act(cur());
+      case 'ok_hold': return hold(cur());
       case 'back': return back();
       case 'home': return home();
       case 'menu': return anyOverlay() ? closeOverlays() : openDrawer();
       case 'page': return go(value);
       case 'text': {
-        const el = document.activeElement;
+        const el = cur();
         if (el && el.tagName === 'INPUT') el.value += value;
         else toast('Typed: ' + value);
       }
@@ -620,7 +655,7 @@
     const el = e.target.closest('[data-f]');
     pHeld = false;
     if (!el) return;
-    pT = setTimeout(() => { pHeld = true; el.focus(); if (move) endMove(); else hold(el); }, HOLD_MS);
+    pT = setTimeout(() => { pHeld = true; setCur(el, true); if (move) endMove(); else hold(el); }, HOLD_MS);
   });
   document.addEventListener('pointerup', () => clearTimeout(pT));
   document.addEventListener('pointermove', () => document.body.classList.remove('nocur'));
@@ -629,7 +664,7 @@
     const el = e.target.closest('[data-f]');
     if (!el) return;
     if (move) { endMove(); return; }
-    el.focus({ preventScroll: true });
+    setCur(el, true);
     act(el);
   });
   document.addEventListener('contextmenu', e => e.preventDefault());

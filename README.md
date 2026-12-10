@@ -47,6 +47,13 @@ Windows may ask to allow Python through the firewall the first time; allow it on
 - Installable to the home screen (manifest + service worker); the first four shortcuts become long-press app shortcuts. `?widget=1` is a compact layout; `?do=launch:netflix` runs a shortcut.
 - `web/widgets/AnythingRemoteWidget.js` is an iOS home-screen widget for the Scriptable app.
 
+### Added in round 2
+- **Remote highlight**: the TV keeps its own selection ring, so the Remote's arrows move it even when the TV browser window isn't focused. Cards no longer grow when selected.
+- **Cameras without Home Assistant** (Configuration > Cameras): ONVIF (the camera is asked for its RTSP and snapshot addresses, with WS-Discovery to find cameras), a plain RTSP address, or a snapshot URL. RTSP is turned into a live MJPEG picture by VLC on the media PC. They show on the Cameras card and page next to HA cameras. Detections stay a UniFi Protect (HA) feature.
+- **Files page** on the TV: SMB network folders (scan of port 445 on this subnet plus extra subnets, shares via `net view`, optional per-host sign-in with `net use`) and DLNA servers (SSDP, unicast to other subnets and specific IPs, ContentDirectory browsing). Built-in player (direct play with seeking, or live VLC transcode to WebM for MKV/AVI/HEVC…, "Open in VLC" full screen in Live mode) and an image viewer. Remote: OK pause, left/right seek 10 s, up/down volume, Back closes or goes up a folder.
+- **Network settings** (Configuration > Network & Files): extra subnets, specific IPs (SMB, DLNA or both, with optional SMB credentials), Scan now.
+- **Weather and News pages ported from the Tigua dashboard**: animated condition hero, next hours, 7-day cards with a per-day Temperature / Precipitation / Wind / Humidity detail (US: rain chance raised with the National Weather Service); News with a rotating Breaking hero and ticker, Video reports (All/Local/National/Global), category tabs with counts, Saved, Recent/Today/This week/Pick a date, a Sources filter, a Local column and the in-dashboard reader (`reader.py`). VLC is needed on the media PC for RTSP cameras and transcoding.
+
 ## What's stubbed or limited (first version)
 
 - **Preview vs Live.** The default is Preview: launching shows a splash on the TV instead of starting anything. Turn on Live (System page) on the real media PC to start apps, run installers, and send keys/volume to Windows.

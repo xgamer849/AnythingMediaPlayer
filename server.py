@@ -27,9 +27,15 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+import cams
 import feeds
 import ha
 import launcher
+import netfs
+import vlcengine
+import ipaddress
+import urllib.parse
+import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
@@ -73,6 +79,10 @@ DEFAULT_STATE = {
             "show_on_config": True,
             "local_query": "",
             "topics": ["TOP", "TECHNOLOGY", "ENTERTAINMENT", "SPORTS"],
+            "regional_query": "",
+            "local_channels": {},
+            "sources_off": [],
+            "block": ["obituar", "obituary", "funeral home"],
         },
     },
     "apps": [
@@ -106,6 +116,8 @@ DEFAULT_STATE = {
         {"id": "s5", "label": "News", "action": "page", "target": "news", "color": "#4f8cff", "icon": "newspaper"},
         {"id": "s6", "label": "Browser", "action": "launch", "target": "browser", "color": "#fb542b", "icon": "travel_explore"},
     ],
+    "cameras": [],
+    "network": {"extra_subnets": [], "hosts": []},
     "ha": {
         "enabled": False,
         "url": "",
@@ -171,12 +183,15 @@ def public_state():
     s["settings"]["pin_is_default"] = s["settings"].get("pin") == "0000"
     s["settings"].pop("pin", None)
     s["ha"]["token_set"] = bool(s["ha"].get("token"))
+    s["cameras"] = [cams.public(c) for c in s.get("cameras", [])]
+    for h in s["network"]["hosts"]:
+        h["password_set"] = bool(h.pop("password", ""))
     s["ha"].pop("token", None)
     for a in s["apps"]:
         if a.get("wrap"):
             a["wrap"].pop("log", None)
     s["status"] = STATUS
-    s["server"] = {"version": VERSION, "platform": sys.platform, "live_capable": launcher.LIVE_CAPABLE}
+    s["server"] = {"version": VERSION, "platform": sys.platform, "live_capable": launcher.LIVE_CAPABLE, "vlc": bool(vlcengine.find_vlc())}
     return s
 
 
@@ -496,6 +511,28 @@ def manifest():
     }
 
 
+def _err_svg(msg):
+    import html as _h
+    m = _h.escape(msg)[:120]
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#1a1d20"/>'
+            f'<text x="320" y="170" text-anchor="middle" font-family="Segoe UI,Arial" font-size="22" fill="#9aa">No picture</text>'
+            f'<text x="320" y="205" text-anchor="middle" font-family="Segoe UI,Arial" font-size="14" fill="#778">{m}</text></svg>').encode()
+
+
+def _media_src_ok(src):
+    """Only network media: UNC paths, or http(s)/rtsp on private addresses (DLNA servers)."""
+    if src.startswith("\\\\"):
+        return ".." not in src
+    u = urllib.parse.urlparse(src)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return False
+    try:
+        ip = ipaddress.ip_address(socket.gethostbyname(u.hostname))
+    except (OSError, ValueError):
+        return False
+    return ip.is_private and not ip.is_loopback
+
+
 def lan_ips():
     ips = set()
     try:
@@ -553,6 +590,65 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def send_file(self, f, size, ctype):
+        """Serve a file object with HTTP Range support (seeking in the video player)."""
+        start, end = 0, size - 1
+        rng = self.headers.get("Range", "")
+        m = re.match(r"bytes=(\d*)-(\d*)", rng)
+        if m and size:
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else size - 1
+            elif m.group(2):
+                start = max(0, size - int(m.group(2)))
+            end = min(end, size - 1)
+        length = max(0, end - start + 1)
+        self.send_response(206 if m and size else 200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if m and size:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            f.seek(start)
+            left = length
+            while left > 0:
+                chunk = f.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        finally:
+            f.close()
+
+    def proxy_stream(self, url, key=None, ctype=None):
+        """Pass a local VLC stream through to the browser until it hangs up."""
+        try:
+            up = urllib.request.urlopen(url, timeout=20)
+        except OSError as e:
+            return self.send_json({"ok": False, "error": f"Stream not ready: {e}"}, 502)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype or up.headers.get("Content-Type", "application/octet-stream"))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            while True:
+                chunk = up.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                if key:
+                    vlcengine.touch(key)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+        finally:
+            up.close()
+        self.close_connection = True
 
     def read_json(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -675,6 +771,72 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 app = find_app(p.split("/")[3])
                 return self.send_json({"ok": bool(app), "log": (app or {}).get("wrap", {}).get("log", [])})
+            if p == "/api/newsx":
+                return self.send_json(feeds.newsx(STATE["settings"]))
+            if p == "/api/reader":
+                return self.send_json(feeds.reader(qs.get("u", [""])[0]))
+            if p == "/api/cams":
+                return self.send_json({"ok": True, "cameras": [cams.public(c) for c in STATE["cameras"]]})
+            if p.startswith("/api/cams/") and p.count("/") == 4:
+                cid, what = p.split("/")[3], p.split("/")[4]
+                cam = next((c for c in STATE["cameras"] if c["id"] == cid), None)
+                if not cam:
+                    return self.send_json({"ok": False, "error": "no such camera"}, 404)
+                if what == "snapshot":
+                    try:
+                        data, ctype = cams.snapshot(cam)
+                    except Exception as e:  # noqa: BLE001
+                        return self.send_bytes(_err_svg(str(e)), "image/svg+xml", cache="no-store")
+                    return self.send_bytes(data, ctype, cache="no-store")
+                if what == "mjpeg":
+                    key = "cam-" + cid
+                    try:
+                        url = vlcengine.stream(key, cams.rtsp_source(cam), "mjpeg")
+                    except Exception as e:  # noqa: BLE001
+                        return self.send_bytes(_err_svg(str(e)), "image/svg+xml", cache="no-store")
+                    return self.proxy_stream(url, key)
+            if p == "/api/cams-discover":
+                if self.need_auth():
+                    return
+                return self.send_json({"ok": True, "found": cams.onvif_discover()})
+            if p == "/api/net/state":
+                st = netfs.scan_state()
+                return self.send_json({"ok": True, **st, "hosts": [{k: v for k, v in h.items() if k != "password"} for h in STATE["network"]["hosts"]]})
+            if p == "/api/net/scan":
+                net = STATE["network"]
+                threading.Thread(target=netfs.scan, args=(lan_ips(), net["extra_subnets"], net["hosts"]), daemon=True).start()
+                return self.send_json({"ok": True, "started": True})
+            if p == "/api/net/shares":
+                host = qs.get("host", [""])[0]
+                h = next((x for x in STATE["network"]["hosts"] if x.get("ip") == host), {})
+                return self.send_json(netfs.shares(host, h.get("user", ""), h.get("password", "")))
+            if p == "/api/net/list":
+                return self.send_json(netfs.listdir(qs.get("path", [""])[0]))
+            if p == "/api/net/dlna":
+                try:
+                    return self.send_json(netfs.dlna_browse(qs.get("loc", [""])[0], qs.get("id", ["0"])[0]))
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"ok": False, "error": f"The server didn't answer: {e}"})
+            if p == "/api/net/probe":
+                return self.send_json({"ok": True, "found": netfs.probe_dlna_ip(qs.get("ip", [""])[0])})
+            if p == "/api/net/file":
+                path = qs.get("path", [""])[0]
+                try:
+                    f, size = netfs.open_file(path)
+                except OSError:
+                    return self.send_json({"ok": False, "error": "File not found"}, 404)
+                return self.send_file(f, size, mimetypes.guess_type(path)[0] or "application/octet-stream")
+            if p == "/api/net/transcode":
+                src = qs.get("src", [""])[0]
+                if not _media_src_ok(src):
+                    return self.send_json({"ok": False, "error": "Only network files can be played."}, 400)
+                t = int(float(qs.get("t", ["0"])[0] or 0))
+                key = "tx-" + qs.get("sid", ["tv"])[0][:16]
+                try:
+                    url = vlcengine.stream(key, src, "webm", start_at=t)
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"ok": False, "error": str(e)}, 500)
+                return self.proxy_stream(url, key, "video/webm")
             if p == "/manifest.webmanifest":
                 return self.send_bytes(json.dumps(manifest()).encode(), "application/manifest+json")
             if p == "/sw.js":
@@ -753,6 +915,8 @@ class Handler(BaseHTTPRequestHandler):
                 for k in ("theme", "dark"):
                     if k in body:
                         STATE["settings"][k] = body[k]
+                if "news_sources_off" in body:
+                    STATE["settings"]["news"]["sources_off"] = [str(x) for x in body["news_sources_off"]][:300]
                 if "home_cards" in body:
                     known = {c["id"] for c in DEFAULT_STATE["home_cards"]}
                     STATE["home_cards"] = [{"id": c["id"], "hidden": bool(c.get("hidden"))}
@@ -763,6 +927,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(ha.call_service(STATE["ha"], body))
         if p == "/api/store/add":
             return self.send_json(store_add(body))
+        if p == "/api/net/vlc":  # open real VLC full screen on the TV (Live mode)
+            src = body.get("src", "")
+            if not _media_src_ok(src):
+                return self.send_json({"ok": False, "error": "Only network files can be played."}, 400)
+            if STATE["settings"]["launch_mode"] != "live" or not launcher.LIVE_CAPABLE:
+                return self.send_json({"ok": False, "error": "Opening VLC itself needs Live mode (Configuration > System). Playing in the dashboard player instead."})
+            try:
+                launcher.play_in_vlc(src, vlcengine.find_vlc())
+            except Exception as e:  # noqa: BLE001
+                return self.send_json({"ok": False, "error": str(e)})
+            STATUS.update({"app": "vlc", "app_name": "VLC", "since": time.time(), "mode": "live"})
+            broadcast({"type": "status", "status": STATUS})
+            return self.send_json({"ok": True})
+        if p == "/api/net/stop":
+            vlcengine.stop("tx-" + str(body.get("sid", "tv"))[:16])
+            return self.send_json({"ok": True})
 
         # ----- Configuration Dashboard only
         if self.need_auth():
@@ -854,6 +1034,70 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(body.get("entities"), dict):
                     h["entities"].update(body["entities"])
                 h["url"] = h["url"].rstrip("/")
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/cams":
+            c = dict(body.get("cam") or {})
+            if not c.get("name"):
+                return self.send_json({"ok": False, "error": "Give the camera a name."}, 400)
+            with _lock:
+                old = next((x for x in STATE["cameras"] if x["id"] == c.get("id")), None)
+                if old and not c.get("password"):
+                    c["password"] = old.get("password", "")
+                for k in ("stream_url", "snapshot_url", "url"):
+                    if old and c.get(k, "").startswith("rtsp://***@"):
+                        c[k] = old.get(k, "")
+            if c.get("kind") == "onvif":
+                try:
+                    c.update(cams.onvif_resolve(c.get("host", ""), c.get("port", 80), c.get("user", ""), c.get("password", "")))
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"ok": False, "error": f"ONVIF: {e}"})
+            elif c.get("kind") == "rtsp":
+                c["stream_url"] = c.get("url", "")
+            elif c.get("kind") == "http":
+                c["snapshot_url"] = c.get("url", "")
+            keep = ("id", "name", "kind", "host", "port", "user", "password", "url", "stream_url", "snapshot_url", "enabled")
+            c = {k: v for k, v in c.items() if k in keep}
+            c.setdefault("enabled", True)
+            with _lock:
+                if old:
+                    old.clear()
+                    old.update(c)
+                else:
+                    c["id"] = uuid.uuid4().hex[:8]
+                    STATE["cameras"].append(c)
+            vlcengine.stop("cam-" + c["id"])
+            bump()
+            return self.send_json({"ok": True, "cam": cams.public(c)})
+        if p == "/api/cams/delete":
+            with _lock:
+                STATE["cameras"] = [x for x in STATE["cameras"] if x["id"] != body.get("id")]
+            vlcengine.stop("cam-" + str(body.get("id")))
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/network":
+            with _lock:
+                net = STATE["network"]
+                if "extra_subnets" in body:
+                    good = []
+                    for n in body["extra_subnets"]:
+                        try:
+                            good.append(str(ipaddress.ip_network(n.strip(), strict=False)))
+                        except ValueError:
+                            return self.send_json({"ok": False, "error": f"{n!r} isn't a subnet like 192.168.2.0/24"}, 400)
+                    net["extra_subnets"] = good
+                if "hosts" in body:
+                    old = {h["ip"]: h for h in net["hosts"]}
+                    hosts = []
+                    for h in body["hosts"]:
+                        try:
+                            ipaddress.ip_address(h.get("ip", "").strip())
+                        except ValueError:
+                            return self.send_json({"ok": False, "error": f"{h.get('ip')!r} isn't an IP address"}, 400)
+                        ip = h["ip"].strip()
+                        hosts.append({"ip": ip, "name": h.get("name", ""), "kind": h.get("kind", "both"), "user": h.get("user", ""),
+                                      "password": h.get("password") or old.get(ip, {}).get("password", "")})
+                    net["hosts"] = hosts
             bump()
             return self.send_json({"ok": True})
         if p == "/api/logout":

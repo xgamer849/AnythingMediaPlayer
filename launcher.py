@@ -77,6 +77,16 @@ def launch(app, settings, root):
     raise RuntimeError(f"Can't launch type {app['type']}")
 
 
+def play_in_vlc(src, vlc):
+    """Live mode: real VLC, full screen on the TV. The remote's keys reach it (OK = pause, arrows = seek/volume)."""
+    if not vlc:
+        raise RuntimeError("VLC isn't installed on the media PC.")
+    close_running()
+    proc = subprocess.Popen([vlc, "--fullscreen", "--no-video-title-show", "--play-and-exit", "--video-on-top",
+                             "--no-qt-privacy-ask", "--qt-continue=0", src])
+    _track(proc, {"id": "vlc", "name": "VLC"}, {"borderless": False, "suppress_dialogs": True, "topmost": False})
+
+
 def close_running():
     p = _running.get("proc")
     if _running.get("stop"):
@@ -268,6 +278,8 @@ if LIVE_CAPABLE:
         _send(vk, flags=KEYUP)
 
     def nav_key(action):
+        if (_running.get("app") or {}).get("id") == "vlc" and action == "ok":
+            return _tap(0x20)  # space = pause in VLC
         if action in VK:
             _tap(VK[action])
 

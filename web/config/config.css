@@ -126,3 +126,5 @@ details summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
   .span2{grid-column:auto}
   .ttl{font-size:24px}
 }
+.camth{width:84px;height:48px;border-radius:10px;object-fit:cover;background:#1a1d20;flex:none}
+.btn.sm{height:32px;padding:0 10px;font-size:12px}

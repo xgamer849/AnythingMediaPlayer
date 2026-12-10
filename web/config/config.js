@@ -9,12 +9,12 @@
 
   const PAGES = [
     ['overview', 'space_dashboard', 'Overview'], ['apps', 'apps', 'Apps'], ['wrapper', 'deployed_code', 'App Wrapper'],
-    ['store', 'shop', 'Google Play'], ['shortcuts', 'settings_remote', 'Remote Shortcuts'], ['ha', 'home_iot_device', 'Home Assistant'],
+    ['store', 'shop', 'Google Play'], ['shortcuts', 'settings_remote', 'Remote Shortcuts'], ['ha', 'home_iot_device', 'Home Assistant'], ['cams', 'videocam', 'Cameras'], ['network', 'lan', 'Network & Files'],
     ['feeds', 'partly_cloudy_day', 'Weather & News'], ['layout', 'dashboard_customize', 'Media Dashboard'], ['system', 'settings', 'System'],
   ];
   const ICONS = ['movie', 'video_library', 'live_tv', 'tv', 'smart_display', 'music_note', 'radio', 'sports_esports', 'videogame_asset', 'sports_soccer', 'travel_explore', 'public', 'newspaper', 'partly_cloudy_day', 'home', 'lightbulb', 'videocam', 'thermostat', 'bolt', 'star', 'favorite', 'auto_awesome', 'apps', 'power_settings_new', 'volume_up', 'pause', 'nightlight', 'child_care', 'school', 'fitness_center'];
   const KEYS = [['home', 'Home'], ['back', 'Back'], ['playpause', 'Play / pause'], ['mute', 'Mute'], ['vol_up', 'Volume up'], ['vol_down', 'Volume down'], ['menu', 'Menu']];
-  const DASH_PAGES = [['home', 'Home'], ['apps', 'Apps'], ['weather', 'Weather'], ['news', 'News'], ['store', 'Google Play'], ['cameras', 'Cameras'], ['lights', 'Lights'], ['climate', 'Climate'], ['music', 'Music']];
+  const DASH_PAGES = [['home', 'Home'], ['apps', 'Apps'], ['weather', 'Weather'], ['news', 'News'], ['store', 'Google Play'], ['cameras', 'Cameras'], ['files', 'Files'], ['lights', 'Lights'], ['climate', 'Climate'], ['music', 'Music']];
 
   // ------------------------------------------------------------------ login
   let pin = '';
@@ -454,7 +454,13 @@
         ${chk('On the Configuration Dashboard', 'Weather card on the Overview page.', s.weather.show_on_config, 'data-set="weather.show_on_config"')}</div></div>
       <div class="c"><h4><span class="dot"></span>News</h4>
         <label class="f">Local news search</label><div style="display:flex;gap:8px"><input id="newsq" placeholder="${esc((s.location.name || 'Your town').split(',')[0])}" value="${esc(s.news.local_query || '')}"><button class="btn" data-do="newsq">Save</button></div>
-        <p class="muted" style="font-size:12px">Used by the Local tab on the TV. Blank uses your weather location.</p>
+        <p class="muted" style="font-size:12px">Used by the Local tab and column on the TV. Blank uses your weather location.</p>
+        <label class="f">Regional news search (optional)</label><div style="display:flex;gap:8px"><input id="regq" placeholder="e.g. Central Florida" value="${esc(s.news.regional_query || '')}"><button class="btn" data-do="regq">Save</button></div>
+        <label class="f">Hide stories containing (comma separated)</label><div style="display:flex;gap:8px"><input id="blockq" value="${esc((s.news.block || []).join(', '))}"><button class="btn" data-do="blockq">Save</button></div>
+        <label class="f">Local TV station videos (YouTube channel IDs)</label>
+        <div id="chans">${Object.entries(s.news.local_channels || {}).map(([n, id]) => `<div class="row"><span class="ms">smart_display</span><div class="mt"><b>${esc(n)}</b><small>${esc(id)}</small></div><button class="btn ghost sm" data-delchan="${esc(n)}"><span class="ms">delete</span></button></div>`).join('')}</div>
+        <div style="display:flex;gap:8px"><input id="chn" placeholder="Station name, e.g. WESH 2"><input id="chid" placeholder="Channel ID (UC…)"><button class="btn" data-do="addchan"><span class="ms">add</span></button></div>
+        <p class="muted" style="font-size:12px">Video reports already include BBC, Al Jazeera, DW, France 24, Sky, NBC, ABC, CBS, AP and Reuters. Turn sources off from the News page on the TV (Sources button).</p>
         ${chk('On the Media Dashboard', 'News card on Home, the headline in the greeting card, and the News page.', s.news.show_on_media, 'data-set="news.show_on_media"')}
         ${chk('On the Configuration Dashboard', 'Top stories on the Overview page.', s.news.show_on_config, 'data-set="news.show_on_config"')}</div>
       ${weatherCard()}${newsCard()}</div>`;
@@ -467,20 +473,146 @@
       if (u) { await saveSettings({ units: u.dataset.u }); WX = null; await reload(); return loadFeeds(); }
       const r = e.target.closest('[data-loc]');
       if (r) { const loc = JSON.parse(r.dataset.loc); await saveSettings({ location: loc }, `Location set to ${loc.name}`); WX = null; await reload(); return loadFeeds(); }
+      const dc = e.target.closest('[data-delchan]');
+      if (dc) { const ch = { ...(S.settings.news.local_channels || {}) }; delete ch[dc.dataset.delchan]; await saveSettings({ news: { local_channels: ch } }); return reload(); }
       const b = e.target.closest('[data-do]'); if (!b) return;
       if (b.dataset.do === 'locsearch') {
         const g = await api('/api/geocode?q=' + encodeURIComponent($('#locq').value));
         $('#locres').innerHTML = (g.results || []).map(x => `<div class="row" style="cursor:pointer" data-loc='${esc(JSON.stringify(x))}'><span class="ms">location_on</span><div class="mt"><b>${esc(x.name)}</b><small>${x.lat.toFixed(2)}, ${x.lon.toFixed(2)}</small></div></div>`).join('') || '<p class="muted">No matches</p>';
       }
       if (b.dataset.do === 'newsq') { await saveSettings({ news: { local_query: $('#newsq').value.trim() } }); reload(); }
+      if (b.dataset.do === 'regq') { await saveSettings({ news: { regional_query: $('#regq').value.trim() } }); reload(); }
+      if (b.dataset.do === 'blockq') { await saveSettings({ news: { block: $('#blockq').value.split(',').map(x => x.trim()).filter(Boolean) } }); reload(); }
+      if (b.dataset.do === 'addchan') {
+        const n = $('#chn').value.trim(), id = $('#chid').value.trim();
+        if (!n || !/^UC[\w-]{20,}$/.test(id)) return toast('Give a name and a channel ID that starts with UC');
+        await saveSettings({ news: { local_channels: { ...(S.settings.news.local_channels || {}), [n]: id } } }); return reload();
+      }
     };
     $('#locq').onkeydown = e => { if (e.key === 'Enter') $('[data-do="locsearch"]').click(); };
+  };
+
+  // ---- Cameras added directly (no Home Assistant needed)
+  let camEdit = null;
+  R.cams = () => {
+    const list = S.cameras || [];
+    const e = camEdit;
+    const form = !e ? '' : `<div class="c"><h4><span class="dot"></span>${e.id ? 'Edit camera' : 'Add a camera'}</h4>
+      <label class="f">Name</label><input id="cname" value="${esc(e.name || '')}" placeholder="Front door">
+      <label class="f">Type</label><div class="seg" id="ckind">${[['onvif', 'ONVIF'], ['rtsp', 'RTSP address'], ['http', 'Snapshot URL']].map(([k, l]) => `<button data-ck="${k}" class="${(e.kind || 'onvif') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div id="cfields">${camFields(e)}</div>
+      <label class="f">Username</label><input id="cuser" value="${esc(e.user || '')}" autocomplete="off">
+      <label class="f">Password</label><input id="cpass" type="password" placeholder="${e.password_set ? 'Saved (leave blank to keep)' : ''}" autocomplete="new-password">
+      <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" data-do="csave"><span class="ms">save</span>${e.id ? 'Save' : 'Add camera'}</button>
+        <button class="btn ghost" data-do="ccancel">Cancel</button>${e.id ? `<button class="btn ghost" data-do="cdel" style="margin-left:auto;color:#e5383b"><span class="ms">delete</span>Delete</button>` : ''}</div>
+      <p class="muted" style="font-size:12px;margin-top:10px">ONVIF asks the camera for its stream and snapshot addresses. RTSP feeds are turned into a live picture by VLC on the media PC${S.server.vlc ? '' : ' <b>(VLC isn\'t installed on the media PC: install it from videolan.org)</b>'}.</p></div>`;
+    return `<h1 class="ttl">Cameras <em class="s">direct</em></h1>
+      <p class="ttls">Add ONVIF or RTSP cameras without Home Assistant or UniFi Protect. They show on the Cameras card on Home and on the Cameras page, next to any Home Assistant cameras.</p>
+      <div class="note" style="margin-bottom:14px"><span class="ms">info</span> The Detections card stays a UniFi Protect feature (through Home Assistant): cameras added here don't feed it.</div>
+      <div class="grid g2" style="align-items:start">
+      <div class="c"><h4><span class="dot"></span>Your cameras<small>${list.length}</small></h4>
+        ${list.map(c => `<div class="row"><img class="camth" src="/api/cams/${esc(c.id)}/snapshot?t=${Date.now()}" alt=""><div class="mt"><b>${esc(c.name)}</b><small>${esc(c.kind.toUpperCase())} · ${esc(c.host || c.stream_url || c.snapshot_url || '')}</small></div>
+          ${tg(c.enabled !== false, `data-cen="${esc(c.id)}"`)}<button class="btn ghost sm" data-cedit="${esc(c.id)}"><span class="ms">edit</span></button></div>`).join('') || '<p class="muted">No cameras yet.</p>'}
+        <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-do="cadd"><span class="ms">add</span>Add camera</button><button class="btn ghost" data-do="cfind"><span class="ms">radar</span>Find ONVIF cameras</button></div>
+        <div id="cfound"></div></div>
+      ${form}</div>`;
+  };
+  function camFields(e) {
+    const k = e.kind || 'onvif';
+    if (k === 'onvif') return `<label class="f">Camera IP or host name</label><div style="display:flex;gap:8px"><input id="chost" value="${esc(e.host || '')}" placeholder="192.168.1.50"><input id="cport" style="max-width:110px" value="${esc(e.port || 80)}" placeholder="Port"></div>`;
+    if (k === 'rtsp') return `<label class="f">RTSP address</label><input id="curl" value="${esc(e.stream_url || e.url || '')}" placeholder="rtsp://192.168.1.50:554/stream1"><label class="f">Snapshot URL (optional, faster thumbnails)</label><input id="csnap" value="${esc(e.snapshot_url || '')}" placeholder="http://192.168.1.50/snapshot.jpg">`;
+    return `<label class="f">Snapshot URL (JPEG)</label><input id="curl" value="${esc(e.snapshot_url || e.url || '')}" placeholder="http://192.168.1.50/cgi-bin/snapshot.cgi">`;
+  }
+  after.cams = () => {
+    $('#page').onclick = async ev => {
+      const ck = ev.target.closest('[data-ck]');
+      if (ck) { camEdit.kind = ck.dataset.ck; $$('#ckind button').forEach(b => b.classList.toggle('on', b === ck)); $('#cfields').innerHTML = camFields(camEdit); return; }
+      const ce = ev.target.closest('[data-cedit]');
+      if (ce) { camEdit = { ...(S.cameras.find(c => c.id === ce.dataset.cedit)) }; return render(); }
+      const cen = ev.target.closest('[data-cen]');
+      if (cen) { const c = S.cameras.find(c => c.id === cen.dataset.cen); const r = await api('/api/cams', { cam: { ...c, enabled: !cen.classList.contains('on') } }); r.ok ? toast('Saved') : toast(r.error); return reload(); }
+      const fa = ev.target.closest('[data-fadd]');
+      if (fa) { const f = JSON.parse(fa.dataset.fadd); camEdit = { kind: 'onvif', name: f.name, host: f.ip, port: f.port }; return render(); }
+      const b = ev.target.closest('[data-do]'); if (!b) return;
+      const d = b.dataset.do;
+      if (d === 'cadd') { camEdit = { kind: 'onvif', port: 80 }; return render(); }
+      if (d === 'ccancel') { camEdit = null; return render(); }
+      if (d === 'cfind') {
+        $('#cfound').innerHTML = '<p class="muted">Looking for ONVIF cameras…</p>';
+        const r = await api('/api/cams-discover');
+        $('#cfound').innerHTML = (r.found || []).map(f => `<div class="row" style="cursor:pointer" data-fadd='${esc(JSON.stringify(f))}'><span class="ms">videocam</span><div class="mt"><b>${esc(f.name)}</b><small>${esc(f.ip)}:${f.port} · select to add</small></div></div>`).join('') || '<p class="muted">No ONVIF cameras answered. Some cameras need ONVIF turned on in their own settings.</p>';
+      }
+      if (d === 'cdel') { if (!confirm(`Delete ${camEdit.name}?`)) return; await api('/api/cams/delete', { id: camEdit.id }); camEdit = null; toast('Deleted'); return reload(); }
+      if (d === 'csave') {
+        const v = id => { const el = $('#' + id); return el ? el.value.trim() : ''; };
+        const cam = { id: camEdit.id, name: v('cname'), kind: camEdit.kind || 'onvif', user: v('cuser'), password: $('#cpass').value, enabled: camEdit.enabled !== false };
+        if (cam.kind === 'onvif') { cam.host = v('chost'); cam.port = +v('cport') || 80; }
+        else if (cam.kind === 'rtsp') { cam.url = v('curl'); cam.snapshot_url = v('csnap'); }
+        else cam.url = v('curl');
+        b.disabled = true; b.innerHTML = '<span class="ms">hourglass_top</span>Checking…';
+        const r = await api('/api/cams', { cam });
+        b.disabled = false;
+        if (!r.ok) { toast(r.error || 'Not saved'); b.innerHTML = '<span class="ms">save</span>Try again'; return; }
+        toast(cam.kind === 'onvif' ? 'Camera found and saved' : 'Saved');
+        camEdit = null; return reload();
+      }
+    };
+  };
+
+  // ---- Network folders and DLNA (Files page on the TV)
+  let NETS = null;
+  R.network = () => {
+    const n = S.network || { extra_subnets: [], hosts: [] };
+    const st = NETS;
+    return `<h1 class="ttl">Network <em class="s">&amp;</em> Files</h1>
+      <p class="ttls">The Files page on the TV browses shared network folders (SMB) and DLNA media servers. It scans the media PC's own subnet; add other subnets or specific addresses here.</p>
+      <div class="grid g2" style="align-items:start">
+      <div class="c"><h4><span class="dot"></span>Other subnets to scan</h4>
+        ${n.extra_subnets.map(x => `<div class="row"><span class="ms">lan</span><div class="mt"><b>${esc(x)}</b></div><button class="btn ghost sm" data-delsub="${esc(x)}"><span class="ms">delete</span></button></div>`).join('') || '<p class="muted">Only this subnet is scanned.</p>'}
+        <div style="display:flex;gap:8px;margin-top:8px"><input id="subn" placeholder="192.168.2.0/24"><button class="btn" data-do="addsub"><span class="ms">add</span>Add</button></div>
+        <p class="muted" style="font-size:12px">Up to /22 per subnet. Folders (port 445) are found on every subnet; DLNA servers on other subnets are asked directly, since discovery broadcasts don't cross routers.</p>
+        <h4 style="margin-top:18px"><span class="dot"></span>Specific addresses</h4>
+        ${n.hosts.map(h => `<div class="row"><span class="ms">${h.kind === 'dlna' ? 'cast' : 'dns'}</span><div class="mt"><b>${esc(h.name || h.ip)}</b><small>${esc(h.ip)} · ${h.kind === 'both' ? 'SMB + DLNA' : h.kind.toUpperCase()}${h.user ? ' · signs in as ' + esc(h.user) : ''}</small></div><button class="btn ghost sm" data-delhost="${esc(h.ip)}"><span class="ms">delete</span></button></div>`).join('') || '<p class="muted">None added.</p>'}
+        <div class="grid g2" style="gap:8px;margin-top:8px"><input id="hip" placeholder="IP address"><input id="hname" placeholder="Name (optional)">
+          <select id="hkind"><option value="both">SMB folders and DLNA</option><option value="smb">SMB folders only</option><option value="dlna">DLNA server only</option></select>
+          <input id="huser" placeholder="SMB username (optional)" autocomplete="off"><input id="hpass" type="password" placeholder="SMB password (optional)" autocomplete="new-password">
+          <button class="btn" data-do="addhost"><span class="ms">add</span>Add address</button></div>
+        <p class="muted" style="font-size:12px">The SMB username and password stay on the media PC and are used with Windows file sharing.</p></div>
+      <div class="c"><h4><span class="dot"></span>Last scan<small>${st && st.at ? ago(st.at) : 'not yet'}</small></h4>
+        <button class="btn" data-do="scan"><span class="ms">radar</span>${st && st.running ? 'Scanning…' : 'Scan now'}</button>
+        <p class="muted" style="font-size:12px">${st && st.subnets && st.subnets.length ? 'Scanned ' + st.subnets.map(esc).join(', ') : ''}</p>
+        <h4 style="margin-top:12px">Network folders</h4>${(st && st.smb || []).map(h => `<div class="row"><span class="ms">dns</span><div class="mt"><b>${esc(h.name)}</b><small>${esc(h.ip)}</small></div></div>`).join('') || '<p class="muted">None found.</p>'}
+        <h4 style="margin-top:12px">DLNA servers</h4>${(st && st.dlna || []).map(h => `<div class="row"><span class="ms">cast</span><div class="mt"><b>${esc(h.name)}</b><small>${esc(h.ip)}</small></div></div>`).join('') || '<p class="muted">None found.</p>'}
+        <p class="muted" style="font-size:12px;margin-top:10px">Videos the TV's browser can't play (MKV, AVI, HEVC…) are converted on the fly by VLC on the media PC${S.server.vlc ? '' : ' <b>(VLC isn\'t installed: install it from videolan.org)</b>'}. In Live mode the player can also hand a file to VLC itself, full screen.</p></div></div>`;
+  };
+  after.network = () => {
+    if (!NETS) api('/api/net/state').then(r => { NETS = r; if (page === 'network') render(); });
+    const net = () => ({ ...(S.network || { extra_subnets: [], hosts: [] }) });
+    const save = async body => { const r = await api('/api/network', body); r.ok ? toast('Saved') : toast(r.error || 'Not saved'); if (r.ok) await reload(); return r; };
+    $('#page').onclick = async ev => {
+      const ds = ev.target.closest('[data-delsub]');
+      if (ds) return save({ extra_subnets: net().extra_subnets.filter(x => x !== ds.dataset.delsub) });
+      const dh = ev.target.closest('[data-delhost]');
+      if (dh) return save({ hosts: net().hosts.filter(h => h.ip !== dh.dataset.delhost) });
+      const b = ev.target.closest('[data-do]'); if (!b) return;
+      if (b.dataset.do === 'addsub') { const v = $('#subn').value.trim(); if (v) save({ extra_subnets: [...net().extra_subnets, v] }); }
+      if (b.dataset.do === 'addhost') {
+        const h = { ip: $('#hip').value.trim(), name: $('#hname').value.trim(), kind: $('#hkind').value, user: $('#huser').value.trim(), password: $('#hpass').value };
+        if (!h.ip) return toast('Enter an IP address');
+        save({ hosts: [...net().hosts, h] });
+      }
+      if (b.dataset.do === 'scan') {
+        await api('/api/net/scan'); toast('Scanning…');
+        const poll = async () => { NETS = await api('/api/net/state'); if (page === 'network') render(); if (NETS.running) setTimeout(poll, 2000); };
+        setTimeout(poll, 1500);
+      }
+    };
   };
 
   // ---- Media Dashboard layout
   R.layout = () => {
     const s = S.settings;
-    const NAMES = { greeting: ['Greeting', 'waving_hand', ''], weather: ['Weather', 'partly_cloudy_day', ''], apps: ['Apps', 'apps', ''], news: ['News', 'newspaper', ''], thermostats: ['Thermostats', 'thermostat', 'ha'], music: ['Music Assistant', 'music_note', 'ha'], detections: ['Protect detections', 'frame_person', 'ha'], cameras: ['Cameras', 'videocam', 'ha'], lights: ['Quick lights', 'lightbulb', 'ha'] };
+    const NAMES = { greeting: ['Greeting', 'waving_hand', ''], weather: ['Weather', 'partly_cloudy_day', ''], apps: ['Apps', 'apps', ''], news: ['News', 'newspaper', ''], thermostats: ['Thermostats', 'thermostat', 'ha'], music: ['Music Assistant', 'music_note', 'ha'], detections: ['Protect detections', 'frame_person', 'ha'], cameras: ['Cameras', 'videocam', ''], lights: ['Quick lights', 'lightbulb', 'ha'] };
     return `<h1 class="ttl">Media <em class="s">Dashboard</em></h1>
       <p class="ttls">Card order and look on the TV. On the TV itself, hold OK (or press and hold) on any app or card to move or hide it.</p>
       <div class="grid g2" style="align-items:start">
