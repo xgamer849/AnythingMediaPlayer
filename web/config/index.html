@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Configuration Dashboard · Anything Media Player</title>
+<meta name="theme-color" content="#0b0f10">
+<link rel="icon" href="/shared/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@1&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0..1,0&display=block" rel="stylesheet">
+<link rel="stylesheet" href="/shared/theme.css">
+<link rel="stylesheet" href="/config/config.css">
+</head>
+<body class="amp" data-theme="mint">
+
+<div id="login" class="login" hidden>
+  <div class="lbox c">
+    <div class="llogo"><span class="ms f">tune</span></div>
+    <h2>Configuration <em class="s">Dashboard</em></h2>
+    <p class="muted" id="lsub">Enter the PIN to manage this media player.</p>
+    <div class="pins" id="pins"></div>
+    <div class="kp" id="kp"></div>
+    <p class="lhint muted" id="lhint"></p>
+    <a href="/" class="muted" style="font-size:13px">Back to the welcome screen</a>
+  </div>
+</div>
+
+<div class="shell" id="shell" hidden>
+  <nav class="rail" id="rail"><div class="ind" id="ind"></div></nav>
+  <main class="main">
+    <header class="top">
+      <div class="crumb"><small id="crumbSmall">Configuration Dashboard</small><b id="crumbTitle">Overview</b></div>
+      <div class="r">
+        <a class="pill" href="/remote"><span class="ms">settings_remote</span><span class="hm">Remote</span></a>
+        <a class="pill" href="/media" target="_blank"><span class="ms">tv</span><span class="hm">Media Dashboard</span></a>
+        <button class="pill" id="modeBtn"><span class="ms">dark_mode</span></button>
+      </div>
+    </header>
+    <section class="page" id="page"></section>
+  </main>
+</div>
+
+<script src="/shared/core.js"></script>
+<script src="/config/config.js"></script>
+</body></html>

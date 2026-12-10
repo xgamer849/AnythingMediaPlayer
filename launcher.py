@@ -1,0 +1,293 @@
+"""Runs apps on the media PC (Live mode only).
+
+- Streaming / web apps and the Browser open in a Chromium-family browser in kiosk mode
+  (Brave, Chromium, Chrome or Edge, with its own profile under data/browser-profile).
+- Wrapped Windows programs start from their exe; a watcher makes the main window borderless
+  full screen on the TV and closes stray dialog boxes.
+- Remote keys and media keys are sent to the foreground app with SendInput.
+
+Everything here is Windows-only; on other platforms LIVE_CAPABLE is False and the server simulates.
+"""
+from __future__ import annotations
+
+import glob
+import os
+import subprocess
+import sys
+import threading
+import time
+
+LIVE_CAPABLE = sys.platform == "win32"
+_running = {"proc": None, "app": None, "stop": None}
+
+BROWSER_CANDIDATES = [
+    ("Brave", r"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+    ("Brave", r"%LocalAppData%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+    ("Chromium", r"%LocalAppData%\Chromium\Application\chrome.exe"),
+    ("Chromium", r"%ProgramFiles%\Chromium\Application\chrome.exe"),
+    ("Chrome", r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+    ("Chrome", r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+    ("Edge", r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+    ("Edge", r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+]
+
+
+def find_browsers():
+    out, seen = [], set()
+    for name, p in BROWSER_CANDIDATES:
+        path = os.path.expandvars(p)
+        if os.path.isfile(path) and path.lower() not in seen:
+            seen.add(path.lower())
+            out.append({"name": name, "path": path})
+    return out
+
+
+def _browser(settings):
+    if settings.get("browser_path") and os.path.isfile(settings["browser_path"]):
+        return settings["browser_path"]
+    b = find_browsers()
+    if not b:
+        raise RuntimeError("No Chromium-family browser found. Install Brave (tools/install-browser.ps1) or set a path on System.")
+    return b[0]["path"]
+
+
+def launch(app, settings, root):
+    close_running()
+    if app["type"] in ("stream", "browser"):
+        exe = _browser(settings)
+        profile = os.path.join(root, "data", "browser-profile")
+        cmd = [exe, "--kiosk", app.get("url") or "about:blank", f"--user-data-dir={profile}", "--no-first-run",
+               "--no-default-browser-check", "--disable-features=Translate,MediaRouter", "--disable-session-crashed-bubble",
+               "--autoplay-policy=no-user-gesture-required", "--disable-infobars"]
+        proc = subprocess.Popen(cmd)
+        _track(proc, app, {"borderless": False, "suppress_dialogs": False, "topmost": False})
+        return f"Opened {app['name']} in {os.path.basename(exe)} kiosk mode."
+    if app["type"] == "wrapped":
+        w = app["wrap"]
+        exe = w.get("exe_path", "")
+        if not exe or not os.path.exists(exe):
+            raise RuntimeError("The wrapped program's path isn't set or doesn't exist yet (App Wrapper page).")
+        args = w.get("args", "")
+        cmd = f'"{exe}" {args}'.strip()
+        proc = subprocess.Popen(cmd, cwd=os.path.dirname(exe))
+        _track(proc, app, w)
+        return f"Started {app['name']} full screen."
+    if app["type"] == "android":
+        raise RuntimeError("Android-only apps need an Android runtime on the media PC (not included yet).")
+    raise RuntimeError(f"Can't launch type {app['type']}")
+
+
+def close_running():
+    p = _running.get("proc")
+    if _running.get("stop"):
+        _running["stop"].set()
+    if p and p.poll() is None:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+    _running.update(proc=None, app=None, stop=None)
+
+
+def run_installer(path, silent_args=""):
+    if not path or not os.path.exists(path):
+        return 1, "Package file is missing."
+    low = path.lower()
+    if low.endswith(".msi"):
+        cmd = ["msiexec", "/i", path, "/qn", "/norestart"]
+    elif low.endswith((".msix", ".appx")):
+        cmd = ["powershell", "-NoProfile", "-Command", f"Add-AppxPackage -Path '{path}'"]
+    else:
+        cmd = f'"{path}" {silent_args or "/S"}'
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+        return r.returncode, (r.stdout or r.stderr or "")[-300:]
+    except subprocess.TimeoutExpired:
+        return 1, "Installer took longer than 30 minutes."
+
+
+def guess_installed_exe(name):
+    key = "".join(ch for ch in name.lower() if ch.isalnum())
+    roots = [os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", ""),
+             os.path.join(os.environ.get("LocalAppData", ""), "Programs")]
+    best = None
+    for r in roots:
+        if not r:
+            continue
+        for d in os.listdir(r) if os.path.isdir(r) else []:
+            if key and key[:5] in "".join(ch for ch in d.lower() if ch.isalnum()):
+                exes = glob.glob(os.path.join(r, d, "**", "*.exe"), recursive=True)
+                exes = [e for e in exes if "unins" not in e.lower() and "update" not in e.lower()]
+                if exes:
+                    best = sorted(exes, key=lambda e: (e.count(os.sep), -os.path.getsize(e)))[0]
+                    return best
+    return best
+
+
+# --------------------------------------------------------------------------
+# Win32 window handling
+# --------------------------------------------------------------------------
+if LIVE_CAPABLE:
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    GWL_STYLE, GWL_EXSTYLE = -16, -20
+    WS_CAPTION, WS_THICKFRAME, WS_MINIMIZE, WS_MAXIMIZE, WS_SYSMENU = 0x00C00000, 0x00040000, 0x20000000, 0x01000000, 0x00080000
+    WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_EX_CLIENTEDGE, WS_EX_STATICEDGE = 0x1, 0x100, 0x200, 0x20000
+    HWND_TOPMOST = -1
+    SWP_FRAMECHANGED, SWP_SHOWWINDOW = 0x0020, 0x0040
+    WM_CLOSE = 0x0010
+    MONITOR_DEFAULTTONEAREST = 2
+    EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+    def _pids(root_pid):
+        """root pid plus its children (installers/launchers often spawn the real app)."""
+        pairs = []
+        snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+        if snap in (0, -1):
+            return {root_pid}
+        try:
+            pe = PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            ok = kernel32.Process32FirstW(snap, ctypes.byref(pe))
+            while ok:
+                pairs.append((pe.th32ParentProcessID, pe.th32ProcessID))
+                ok = kernel32.Process32NextW(snap, ctypes.byref(pe))
+        finally:
+            kernel32.CloseHandle(snap)
+        found = {root_pid}
+        changed = True
+        while changed:
+            changed = False
+            for parent, pid in pairs:
+                if parent in found and pid not in found:
+                    found.add(pid)
+                    changed = True
+        return found
+
+    def _windows(pids):
+        res = []
+
+        def cb(hwnd, _):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value in pids and user32.IsWindowVisible(hwnd):
+                buf = ctypes.create_unicode_buffer(256)
+                cls = ctypes.create_unicode_buffer(64)
+                user32.GetWindowTextW(hwnd, buf, 256)
+                user32.GetClassNameW(hwnd, cls, 64)
+                rect = wintypes.RECT()
+                user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                area = (rect.right - rect.left) * (rect.bottom - rect.top)
+                res.append({"hwnd": hwnd, "title": buf.value, "cls": cls.value, "area": area,
+                            "owner": user32.GetWindow(hwnd, 4)})
+            return True
+
+        user32.EnumWindows(EnumWindowsProc(cb), 0)
+        return res
+
+    def _fullscreen(hwnd, topmost):
+        style = user32.GetWindowLongPtrW(hwnd, GWL_STYLE)
+        style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZE | WS_MAXIMIZE | WS_SYSMENU)
+        user32.SetWindowLongPtrW(hwnd, GWL_STYLE, style)
+        ex = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+        ex &= ~(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE)
+        user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex)
+        mon = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        user32.GetMonitorInfoW(mon, ctypes.byref(mi))
+        r = mi.rcMonitor
+        user32.SetWindowPos(hwnd, HWND_TOPMOST if topmost else 0, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                            SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+        user32.SetForegroundWindow(hwnd)
+
+    def _watch(proc, w, stop):
+        main = None
+        deadline = time.time() + 60
+        while not stop.is_set():
+            pids = _pids(proc.pid)
+            wins = _windows(pids)
+            match = w.get("title_match", "").lower()
+            if wins:
+                cands = [x for x in wins if match in x["title"].lower()] if match else wins
+                cands = [x for x in cands if x["cls"] != "#32770"] or cands
+                best = max(cands, key=lambda x: x["area"]) if cands else None
+                if best and best["hwnd"] != main and best["area"] > 200 * 200:
+                    main = best["hwnd"]
+                    if w.get("borderless", True):
+                        _fullscreen(main, w.get("topmost", True))
+                if w.get("suppress_dialogs", True):
+                    for x in wins:
+                        if x["hwnd"] != main and (x["cls"] == "#32770" or x["owner"]):
+                            user32.PostMessageW(x["hwnd"], WM_CLOSE, 0, 0)
+            if proc.poll() is not None and not wins and time.time() > deadline:
+                break
+            stop.wait(1.0)
+
+    def _track(proc, app, w):
+        stop = threading.Event()
+        _running.update(proc=proc, app=app, stop=stop)
+        if w.get("borderless") or w.get("suppress_dialogs"):
+            threading.Thread(target=_watch, args=(proc, w, stop), daemon=True).start()
+
+    # ---- keyboard injection
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class _U(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+    KEYUP, UNICODE = 0x2, 0x4
+    VK = {"up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27, "ok": 0x0D, "back": 0x1B, "menu": 0x5D,
+          "vol_up": 0xAF, "vol_down": 0xAE, "mute": 0xAD, "playpause": 0xB3, "next": 0xB0, "prev": 0xB1}
+
+    def _send(vk=0, scan=0, flags=0):
+        i = INPUT(type=1)
+        i.u.ki = KEYBDINPUT(vk, scan, flags, 0, 0)
+        user32.SendInput(1, ctypes.byref(i), ctypes.sizeof(INPUT))
+
+    def _tap(vk):
+        _send(vk)
+        _send(vk, flags=KEYUP)
+
+    def nav_key(action):
+        if action in VK:
+            _tap(VK[action])
+
+    def media_key(action):
+        if action in VK:
+            _tap(VK[action])
+
+    def type_text(text):
+        for ch in text[:500]:
+            _send(0, ord(ch), UNICODE)
+            _send(0, ord(ch), UNICODE | KEYUP)
+else:
+    def _track(proc, app, w):
+        _running.update(proc=proc, app=app)
+
+    def nav_key(action):
+        pass
+
+    def media_key(action):
+        pass
+
+    def type_text(text):
+        pass

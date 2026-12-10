@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Media Dashboard · Anything Media Player</title>
+<link rel="icon" href="/shared/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@1&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0..1,0&display=block" rel="stylesheet">
+<link rel="stylesheet" href="/shared/theme.css">
+<link rel="stylesheet" href="/media/media.css">
+</head>
+<body class="amp dark nocur" data-theme="mint">
+<div class="app" id="app">
+  <nav class="rail" id="rail"><div class="ind" id="ind"></div></nav>
+  <main class="main">
+    <header class="top">
+      <div class="crumb"><small id="crumbSmall">Good evening</small><b id="crumbTitle">Home</b></div>
+      <div class="r">
+        <span class="pill" id="wxPill" tabindex="0" data-f data-act="page:weather"><span class="ms">partly_cloudy_day</span><span>--</span></span>
+        <span class="pill" id="remPill" tabindex="0" data-f data-act="settings"><span class="ms">settings_remote</span><span>No remotes</span></span>
+        <span class="clock" id="clock">--:--</span>
+      </div>
+    </header>
+    <section class="page" id="page"></section>
+  </main>
+</div>
+
+<!-- select + hold menu -->
+<div class="sheet" id="holdMenu" hidden>
+  <div class="sheet-card c">
+    <div class="sh-t" id="holdTitle">Netflix</div>
+    <div class="sh-b">
+      <button class="sb" tabindex="0" data-f data-hold="move"><span class="ms">open_with</span>Move</button>
+      <button class="sb" tabindex="0" data-f data-hold="hide"><span class="ms">visibility_off</span><span id="holdHideLbl">Hide</span></button>
+      <button class="sb" tabindex="0" data-f data-hold="cancel"><span class="ms">close</span>Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- move mode hint -->
+<div class="movebar" id="moveBar" hidden><span class="ms">open_with</span> Use the arrows to move it, then press OK</div>
+
+<!-- launch overlay -->
+<div class="launch" id="launch" hidden>
+  <div class="l-in">
+    <div class="l-tile" id="lTile"></div>
+    <div class="l-name" id="lName">Netflix</div>
+    <div class="l-msg" id="lMsg"></div>
+    <div class="l-bar"><i></i></div>
+    <div class="l-hint">Press <b>Back</b> or <b>Home</b> on the remote to return to the dashboard</div>
+  </div>
+</div>
+
+<!-- news reader / generic modal -->
+<div class="modal" id="modal" hidden><div class="m-card c" id="mCard"></div></div>
+
+<!-- settings drawer -->
+<div class="drawer" id="drawer" hidden><div class="d-card c" id="dCard"></div></div>
+
+<script src="/shared/core.js"></script>
+<script src="/media/media.js"></script>
+</body></html>
