@@ -1,0 +1,889 @@
+"""Anything Media Player - LAN server.
+
+Serves three dashboards from one media PC:
+  /media   Media Dashboard (runs full screen on the TV)
+  /config  Configuration Dashboard (any PC or phone on the LAN)
+  /remote  Remote Dashboard (any PC or phone on the LAN)
+and the welcome screen at /.
+
+Standard library only. Run:  python server.py  [--port 8484] [--host 0.0.0.0]
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import mimetypes
+import os
+import queue
+import re
+import secrets
+import socket
+import sys
+import threading
+import time
+import uuid
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+import feeds
+import ha
+import launcher
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(ROOT, "web")
+DATA = os.path.join(ROOT, "data")
+STATE_FILE = os.path.join(DATA, "state.json")
+PACKAGES = os.path.join(DATA, "packages")
+APPS_DIR = os.path.join(DATA, "apps")
+CATALOG_FILE = os.path.join(ROOT, "catalog", "store_catalog.json")
+VERSION = "0.1.0"
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("image/svg+xml", ".svg")
+
+# --------------------------------------------------------------------------
+# State
+# --------------------------------------------------------------------------
+
+def _app(id, name, url, brand, kind="stream", **extra):
+    a = {"id": id, "name": name, "type": kind, "url": url, "brand": brand, "hidden": False, "builtin": True}
+    a.update(extra)
+    return a
+
+
+DEFAULT_STATE = {
+    "version": 1,
+    "settings": {
+        "device_name": "Media PC",
+        "theme": "mint",
+        "dark": True,
+        "pin": "0000",
+        "launch_mode": "simulate",  # simulate | live
+        "browser_path": "",
+        "clock_24h": False,
+        "idle_home_seconds": 0,
+        "units": "fahrenheit",
+        "location": {"name": "", "lat": None, "lon": None},
+        "weather": {"show_on_media": True, "show_on_config": True},
+        "news": {
+            "show_on_media": True,
+            "show_on_config": True,
+            "local_query": "",
+            "topics": ["TOP", "TECHNOLOGY", "ENTERTAINMENT", "SPORTS"],
+        },
+    },
+    "apps": [
+        _app("netflix", "Netflix", "https://www.netflix.com/browse", "netflix"),
+        _app("prime", "Prime Video", "https://www.primevideo.com/", "prime"),
+        _app("plex", "Plex", "https://app.plex.tv/desktop", "plex"),
+        _app("disney", "Disney+", "https://www.disneyplus.com/", "disney"),
+        _app("paramount", "Paramount+", "https://www.paramountplus.com/", "paramount"),
+        _app("tubi", "Tubi", "https://tubitv.com/", "tubi"),
+        _app("appletv", "Apple TV", "https://tv.apple.com/", "appletv"),
+        _app("hbomax", "HBO Max", "https://play.hbomax.com/", "hbomax"),
+        _app("browser", "Browser", "https://search.brave.com/", "browser", kind="browser"),
+        _app("play", "Google Play", "", "play", kind="store"),
+    ],
+    "home_cards": [
+        {"id": "greeting", "hidden": False},
+        {"id": "weather", "hidden": False},
+        {"id": "apps", "hidden": False},
+        {"id": "news", "hidden": False},
+        {"id": "thermostats", "hidden": False},
+        {"id": "music", "hidden": False},
+        {"id": "detections", "hidden": False},
+        {"id": "cameras", "hidden": False},
+        {"id": "lights", "hidden": False},
+    ],
+    "shortcuts": [
+        {"id": "s1", "label": "Netflix", "action": "launch", "target": "netflix", "color": "#e50914", "icon": "movie"},
+        {"id": "s2", "label": "Plex", "action": "launch", "target": "plex", "color": "#e5a00d", "icon": "video_library"},
+        {"id": "s3", "label": "Disney+", "action": "launch", "target": "disney", "color": "#1b3f9e", "icon": "auto_awesome"},
+        {"id": "s4", "label": "Weather", "action": "page", "target": "weather", "color": "#2bb59a", "icon": "partly_cloudy_day"},
+        {"id": "s5", "label": "News", "action": "page", "target": "news", "color": "#4f8cff", "icon": "newspaper"},
+        {"id": "s6", "label": "Browser", "action": "launch", "target": "browser", "color": "#fb542b", "icon": "travel_explore"},
+    ],
+    "ha": {
+        "enabled": False,
+        "url": "",
+        "token": "",
+        "demo": True,
+        "features": {
+            "greeting_stats": True,
+            "detections": True,
+            "cameras": True,
+            "lights": True,
+            "thermostats": True,
+            "music": True,
+        },
+        "entities": {"cameras": [], "lights": [], "climate": [], "media_players": [], "detections": []},
+    },
+}
+
+_lock = threading.RLock()
+STATE: dict = {}
+SESSIONS: dict[str, float] = {}
+SESSION_TTL = 7 * 24 * 3600
+STATUS = {"page": "home", "app": None, "app_name": None, "since": time.time()}
+
+
+def _merge_defaults(dst, src):
+    for k, v in src.items():
+        if k not in dst:
+            dst[k] = copy.deepcopy(v)
+        elif isinstance(v, dict) and isinstance(dst[k], dict):
+            _merge_defaults(dst[k], v)
+
+
+def load_state():
+    global STATE
+    os.makedirs(DATA, exist_ok=True)
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            STATE = json.load(f)
+    except (OSError, ValueError):
+        STATE = copy.deepcopy(DEFAULT_STATE)
+    _merge_defaults(STATE, DEFAULT_STATE)
+    # make sure every built-in card exists
+    have = {c["id"] for c in STATE["home_cards"]}
+    for c in DEFAULT_STATE["home_cards"]:
+        if c["id"] not in have:
+            STATE["home_cards"].append(copy.deepcopy(c))
+    save_state()
+
+
+def save_state():
+    with _lock:
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(STATE, f, indent=2)
+        os.replace(tmp, STATE_FILE)
+        STATE["version"] = STATE.get("version", 1)
+
+
+def public_state():
+    with _lock:
+        s = copy.deepcopy(STATE)
+    s["settings"]["pin_set"] = bool(s["settings"].get("pin"))
+    s["settings"]["pin_is_default"] = s["settings"].get("pin") == "0000"
+    s["settings"].pop("pin", None)
+    s["ha"]["token_set"] = bool(s["ha"].get("token"))
+    s["ha"].pop("token", None)
+    for a in s["apps"]:
+        if a.get("wrap"):
+            a["wrap"].pop("log", None)
+    s["status"] = STATUS
+    s["server"] = {"version": VERSION, "platform": sys.platform, "live_capable": launcher.LIVE_CAPABLE}
+    return s
+
+
+def bump():
+    """Tell every connected dashboard the state changed."""
+    with _lock:
+        STATE["version"] = int(STATE.get("version", 1)) + 1
+        save_state()
+    broadcast({"type": "state", "version": STATE["version"]})
+
+
+def find_app(app_id):
+    for a in STATE["apps"]:
+        if a["id"] == app_id:
+            return a
+    return None
+
+
+def slug(name):
+    s = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "app"
+    base, n = s, 2
+    while find_app(s):
+        s = f"{base}-{n}"
+        n += 1
+    return s
+
+
+# --------------------------------------------------------------------------
+# Live events (Server-Sent Events)
+# --------------------------------------------------------------------------
+
+CLIENTS: dict[str, dict] = {}
+_clients_lock = threading.Lock()
+
+
+def broadcast(msg, role=None):
+    data = json.dumps(msg)
+    with _clients_lock:
+        for c in list(CLIENTS.values()):
+            if role is None or c["role"] == role:
+                c["q"].put(data)
+
+
+def devices():
+    with _clients_lock:
+        return [
+            {"id": cid, "role": c["role"], "name": c["name"], "ip": c["ip"], "since": c["since"]}
+            for cid, c in CLIENTS.items()
+        ]
+
+
+def broadcast_devices():
+    broadcast({"type": "devices", "devices": devices()})
+
+
+# --------------------------------------------------------------------------
+# Commands from remotes
+# --------------------------------------------------------------------------
+
+KEY_ACTIONS = {"up", "down", "left", "right", "ok", "back", "home", "ok_hold", "menu"}
+MEDIA_ACTIONS = {"vol_up", "vol_down", "mute", "playpause", "next", "prev"}
+
+
+def run_command(cmd: dict, source="remote"):
+    action = cmd.get("action", "")
+    value = cmd.get("value")
+    live = STATE["settings"]["launch_mode"] == "live" and launcher.LIVE_CAPABLE
+    result = {"ok": True, "action": action}
+
+    if action == "launch":
+        return launch_app(value)
+    if action in ("home", "back") and STATUS.get("app"):
+        close_app()  # leaving the running app is the whole effect of this key press
+        return result
+    if action in MEDIA_ACTIONS:
+        if live:
+            launcher.media_key(action)
+        broadcast({"type": "command", "action": action, "from": source})
+        return result
+    if action == "text":
+        if live and STATUS.get("app"):
+            launcher.type_text(str(value or ""))
+        broadcast({"type": "command", "action": "text", "value": value, "from": source})
+        return result
+    if action in KEY_ACTIONS or action == "page":
+        if live and STATUS.get("app") and action in KEY_ACTIONS:
+            launcher.nav_key(action)  # drive the wrapped app itself
+        broadcast({"type": "command", "action": action, "value": value, "from": source})
+        return result
+    return {"ok": False, "error": f"unknown action {action!r}"}
+
+
+def launch_app(app_id):
+    with _lock:
+        app = find_app(app_id)
+    if not app:
+        return {"ok": False, "error": "no such app"}
+    if app["type"] == "store":
+        broadcast({"type": "command", "action": "page", "value": "store"})
+        return {"ok": True, "mode": "page"}
+    mode = STATE["settings"]["launch_mode"]
+    msg = ""
+    if mode == "live" and launcher.LIVE_CAPABLE:
+        try:
+            msg = launcher.launch(app, STATE["settings"], ROOT)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+    else:
+        mode = "simulate"
+        msg = "Simulated launch (Live mode is off)."
+    STATUS.update({"app": app["id"], "app_name": app["name"], "since": time.time(), "mode": mode})
+    broadcast({"type": "launch", "app": app["id"], "name": app["name"], "mode": mode, "message": msg})
+    broadcast({"type": "status", "status": STATUS})
+    return {"ok": True, "mode": mode, "message": msg}
+
+
+def close_app():
+    if STATE["settings"]["launch_mode"] == "live" and launcher.LIVE_CAPABLE:
+        launcher.close_running()
+    STATUS.update({"app": None, "app_name": None, "since": time.time()})
+    broadcast({"type": "closed"})
+    broadcast({"type": "status", "status": STATUS})
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------
+# App wrapper (uploads + install)
+# --------------------------------------------------------------------------
+
+PKG_EXT = {".exe", ".msi", ".zip", ".msix", ".appx", ".bat", ".cmd", ".lnk"}
+
+
+def inspect_package(path):
+    ext = os.path.splitext(path)[1].lower()
+    info = {"file": os.path.basename(path), "size": os.path.getsize(path), "kind": ext.lstrip("."), "candidates": []}
+    if ext == ".zip":
+        try:
+            with zipfile.ZipFile(path) as z:
+                info["candidates"] = [n for n in z.namelist() if n.lower().endswith(".exe")][:40]
+        except zipfile.BadZipFile:
+            info["error"] = "Not a valid zip file"
+        info["suggest"] = "portable"
+    elif ext == ".msi":
+        info["suggest"] = "installer"
+    elif ext == ".exe":
+        low = path.lower()
+        info["suggest"] = "installer" if any(w in low for w in ("setup", "install", "installer")) else "portable"
+    else:
+        info["suggest"] = "portable"
+    return info
+
+
+def wrap_log(app, line):
+    app["wrap"].setdefault("log", []).append(f"{time.strftime('%H:%M:%S')}  {line}")
+    app["wrap"]["log"] = app["wrap"]["log"][-200:]
+
+
+def create_wrapped(body):
+    name = (body.get("name") or "").strip() or "My App"
+    pkg = os.path.basename(body.get("file") or "")
+    mode = body.get("install_mode", "portable")  # portable | installer | existing
+    with _lock:
+        app_id = slug(name)
+        app = {
+            "id": app_id,
+            "name": name,
+            "type": "wrapped",
+            "brand": "custom",
+            "color": body.get("color") or "#2bb59a",
+            "icon": body.get("icon") or "apps",
+            "hidden": False,
+            "builtin": False,
+            "wrap": {
+                "package": pkg,
+                "install_mode": mode,
+                "exe_path": body.get("exe_path", ""),
+                "zip_entry": body.get("zip_entry", ""),
+                "args": body.get("args", ""),
+                "silent_args": body.get("silent_args", ""),
+                "title_match": body.get("title_match", ""),
+                "borderless": bool(body.get("borderless", True)),
+                "suppress_dialogs": bool(body.get("suppress_dialogs", True)),
+                "topmost": bool(body.get("topmost", True)),
+                "close_on_back": bool(body.get("close_on_back", True)),
+                "hide_cursor": bool(body.get("hide_cursor", False)),
+                "status": "ready",
+                "log": [],
+            },
+        }
+        STATE["apps"].append(app)
+        wrap_log(app, f"Created wrapper for {pkg or 'an existing program'} ({mode}).")
+        prepare_wrapped(app)
+    bump()
+    return app
+
+
+def prepare_wrapped(app):
+    """Extract portable zips now; installers run later (only in live mode)."""
+    w = app["wrap"]
+    pkg_path = os.path.join(PACKAGES, w["package"]) if w["package"] else ""
+    live = STATE["settings"]["launch_mode"] == "live" and launcher.LIVE_CAPABLE
+    if w["install_mode"] == "portable" and pkg_path.lower().endswith(".zip") and os.path.exists(pkg_path):
+        dest = os.path.join(APPS_DIR, app["id"])
+        os.makedirs(dest, exist_ok=True)
+        with zipfile.ZipFile(pkg_path) as z:
+            for m in z.infolist():
+                target = os.path.realpath(os.path.join(dest, m.filename))
+                if not target.startswith(os.path.realpath(dest)):
+                    continue  # zip-slip guard
+                z.extract(m, dest)
+        if w.get("zip_entry"):
+            w["exe_path"] = os.path.normpath(os.path.join(dest, w["zip_entry"]))
+        wrap_log(app, f"Extracted portable package to data/apps/{app['id']}.")
+    elif w["install_mode"] == "portable" and pkg_path and os.path.exists(pkg_path):
+        w["exe_path"] = w["exe_path"] or pkg_path
+        wrap_log(app, "Portable program: will run directly from the uploaded file.")
+    elif w["install_mode"] == "installer":
+        if live:
+            w["status"] = "installing"
+            wrap_log(app, "Running installer silently...")
+            threading.Thread(target=_install_thread, args=(app, pkg_path), daemon=True).start()
+        else:
+            w["status"] = "pending_install"
+            wrap_log(app, "Installer saved. It runs silently when Live mode is on (System page), then set the installed program path.")
+    elif w["install_mode"] == "existing":
+        wrap_log(app, f"Using an already-installed program: {w['exe_path'] or '(path not set yet)'}")
+
+
+def _install_thread(app, pkg_path):
+    code, out = launcher.run_installer(pkg_path, app["wrap"].get("silent_args", ""))
+    with _lock:
+        wrap_log(app, f"Installer finished with exit code {code}. {out}".strip())
+        app["wrap"]["status"] = "ready" if code == 0 else "install_failed"
+        if code == 0 and not app["wrap"].get("exe_path"):
+            found = launcher.guess_installed_exe(app["name"])
+            if found:
+                app["wrap"]["exe_path"] = found
+                wrap_log(app, f"Found the installed program: {found}")
+            else:
+                wrap_log(app, "Set the installed program path on the App Wrapper page.")
+    bump()
+
+
+# --------------------------------------------------------------------------
+# Store (Google Play) catalog
+# --------------------------------------------------------------------------
+
+def load_catalog():
+    try:
+        with open(CATALOG_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def store_add(body):
+    cat = {c["id"]: c for c in load_catalog()}
+    item = None
+    if body.get("id") in cat:
+        item = cat[body["id"]]
+    elif body.get("play_url"):
+        m = re.search(r"[?&]id=([A-Za-z0-9._]+)", body["play_url"])
+        pkg = m.group(1) if m else ""
+        for c in cat.values():
+            if pkg and c.get("package") == pkg:
+                item = c
+                break
+        if not item:
+            if not pkg:
+                return {"ok": False, "error": "That doesn't look like a Google Play app link (it needs ?id=...)."}
+            name = (body.get("name") or pkg.split(".")[-1]).title()
+            item = {"id": pkg, "name": name, "package": pkg, "url": body.get("web_url", ""), "color": "#3ddc84",
+                    "android_only": not body.get("web_url")}
+    if not item:
+        return {"ok": False, "error": "Not found in the catalog."}
+    with _lock:
+        existing = [a for a in STATE["apps"] if a.get("store_id") == item["id"]]
+        if existing:
+            existing[0]["hidden"] = False
+            app = existing[0]
+        else:
+            app = {
+                "id": slug(item["name"]), "name": item["name"], "type": "android" if item.get("android_only") else "stream",
+                "url": item.get("url", ""), "brand": "custom", "color": item.get("color", "#3ddc84"),
+                "icon": item.get("icon", "apps"), "hidden": False, "builtin": False,
+                "store_id": item["id"], "package": item.get("package", ""),
+            }
+            STATE["apps"].append(app)
+    bump()
+    return {"ok": True, "app": app}
+
+
+# --------------------------------------------------------------------------
+# Manifest for the Remote Dashboard PWA (home-screen shortcuts = widget-ish)
+# --------------------------------------------------------------------------
+
+def manifest():
+    sc = []
+    for s in STATE["shortcuts"][:4]:
+        val = f"{s['action']}:{s.get('target', '')}"
+        sc.append({"name": s["label"], "short_name": s["label"][:12], "url": f"/remote?do={val}",
+                   "icons": [{"src": "/shared/icon-192.png", "sizes": "192x192", "type": "image/png"}]})
+    return {
+        "name": "Anything Remote",
+        "short_name": "Remote",
+        "start_url": "/remote",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#0b0f10",
+        "theme_color": "#173b37",
+        "icons": [
+            {"src": "/shared/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/shared/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/shared/icon.svg", "sizes": "any", "type": "image/svg+xml"},
+        ],
+        "shortcuts": sc,
+    }
+
+
+def lan_ips():
+    ips = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127."):
+                ips.add(ip)
+    except OSError:
+        pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ips.add(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    return sorted(ips)
+
+
+# --------------------------------------------------------------------------
+# HTTP handler
+# --------------------------------------------------------------------------
+
+PAGES = {
+    "/": "welcome.html",
+    "/media": "media/index.html",
+    "/config": "config/index.html",
+    "/remote": "remote/index.html",
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "AnythingMediaPlayer/" + VERSION
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):  # quieter console
+        if "/api/events" in self.path or self.path.startswith("/api/status"):
+            return
+        sys.stderr.write("%s  %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+
+    # ---- helpers
+    def send_json(self, obj, code=200):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_bytes(self, data, ctype, code=200, cache="no-cache"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", cache)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def read_json(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0:
+            return {}
+        if n > 2_000_000:
+            raise ValueError("body too large")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def authed(self):
+        if not STATE["settings"].get("pin"):
+            return True
+        tok = self.headers.get("X-AMP-Token", "")
+        exp = SESSIONS.get(tok)
+        return bool(exp and exp > time.time())
+
+    def need_auth(self):
+        if self.authed():
+            return False
+        self.send_json({"ok": False, "error": "Sign in to the Configuration Dashboard first."}, 401)
+        return True
+
+    # ---- static
+    def serve_static(self, path):
+        if path in PAGES:
+            rel = PAGES[path]
+        elif path.rstrip("/") in PAGES:
+            rel = PAGES[path.rstrip("/")]
+        else:
+            rel = path.lstrip("/")
+        full = os.path.realpath(os.path.join(WEB, rel))
+        if not full.startswith(os.path.realpath(WEB)) or not os.path.isfile(full):
+            return self.send_json({"ok": False, "error": "not found"}, 404)
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype.endswith("javascript") or ctype.endswith("json"):
+            ctype += "; charset=utf-8"
+        with open(full, "rb") as f:
+            self.send_bytes(f.read(), ctype)
+
+    # ---- SSE
+    def serve_events(self, qs):
+        cid = uuid.uuid4().hex[:10]
+        q: queue.Queue = queue.Queue()
+        role = (qs.get("role", ["remote"])[0])[:12]
+        name = (qs.get("name", [""])[0])[:40] or self.client_address[0]
+        with _clients_lock:
+            CLIENTS[cid] = {"q": q, "role": role, "name": name, "ip": self.client_address[0], "since": time.time()}
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        broadcast_devices()
+        try:
+            self.wfile.write(f"data: {json.dumps({'type': 'hello', 'id': cid, 'version': STATE['version'], 'status': STATUS})}\n\n".encode())
+            self.wfile.flush()
+            while True:
+                try:
+                    data = q.get(timeout=15)
+                    self.wfile.write(f"data: {data}\n\n".encode())
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+        finally:
+            with _clients_lock:
+                CLIENTS.pop(cid, None)
+            broadcast_devices()
+        self.close_connection = True
+
+    # ---- routing
+    def do_GET(self):
+        u = urlparse(self.path)
+        p, qs = u.path, parse_qs(u.query)
+        try:
+            if p == "/api/events":
+                return self.serve_events(qs)
+            if p == "/api/state":
+                return self.send_json(public_state())
+            if p == "/api/session":
+                return self.send_json({"ok": self.authed(), "pin_required": bool(STATE["settings"].get("pin"))})
+            if p == "/api/system":
+                return self.send_json({
+                    "ok": True, "ips": lan_ips(), "port": self.server.server_address[1], "version": VERSION,
+                    "platform": sys.platform, "live_capable": launcher.LIVE_CAPABLE,
+                    "browsers": launcher.find_browsers(), "devices": devices(),
+                })
+            if p == "/api/devices":
+                return self.send_json({"ok": True, "devices": devices()})
+            if p == "/api/weather":
+                loc = STATE["settings"]["location"]
+                return self.send_json(feeds.weather(loc.get("lat"), loc.get("lon"), STATE["settings"]["units"]))
+            if p == "/api/geocode":
+                return self.send_json(feeds.geocode(qs.get("q", [""])[0]))
+            if p == "/api/news":
+                topic = qs.get("topic", ["TOP"])[0]
+                q = qs.get("q", [""])[0]
+                if topic == "LOCAL":
+                    q = STATE["settings"]["news"].get("local_query") or STATE["settings"]["location"].get("name") or ""
+                return self.send_json(feeds.news(topic, q))
+            if p == "/api/catalog":
+                return self.send_json({"ok": True, "items": load_catalog()})
+            if p == "/api/ha/data":
+                return self.send_json(ha.dashboard_data(STATE["ha"]))
+            if p == "/api/ha/entities":
+                if self.need_auth():
+                    return
+                return self.send_json(ha.entities(STATE["ha"]))
+            if p == "/api/ha/test":
+                if self.need_auth():
+                    return
+                return self.send_json(ha.test(STATE["ha"]))
+            if p.startswith("/api/ha/camera/"):
+                ent = unquote(p.rsplit("/", 1)[1])
+                data, ctype = ha.camera_image(STATE["ha"], ent)
+                return self.send_bytes(data, ctype, cache="no-store")
+            if p.startswith("/api/apps/") and p.endswith("/log"):
+                if self.need_auth():
+                    return
+                app = find_app(p.split("/")[3])
+                return self.send_json({"ok": bool(app), "log": (app or {}).get("wrap", {}).get("log", [])})
+            if p == "/manifest.webmanifest":
+                return self.send_bytes(json.dumps(manifest()).encode(), "application/manifest+json")
+            if p == "/sw.js":
+                return self.serve_static("/remote/sw.js")
+            return self.serve_static(p)
+        except Exception as e:  # noqa: BLE001
+            return self.send_json({"ok": False, "error": str(e)}, 500)
+
+    def do_PUT(self):
+        u = urlparse(self.path)
+        if u.path != "/api/upload":
+            return self.send_json({"ok": False, "error": "not found"}, 404)
+        if self.need_auth():
+            return
+        name = os.path.basename(parse_qs(u.query).get("name", ["package.bin"])[0])
+        name = re.sub(r"[^A-Za-z0-9._ -]", "_", name)[:120]
+        if os.path.splitext(name)[1].lower() not in PKG_EXT:
+            return self.send_json({"ok": False, "error": "Upload an .exe, .msi, .zip, .msix, .appx, .bat, .cmd or .lnk file."}, 400)
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 8 * 1024**3:
+            return self.send_json({"ok": False, "error": "File is empty or larger than 8 GB."}, 400)
+        os.makedirs(PACKAGES, exist_ok=True)
+        dest = os.path.join(PACKAGES, name)
+        left = n
+        with open(dest, "wb") as f:
+            while left > 0:
+                chunk = self.rfile.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            return self.send_json({"ok": False, "error": "Upload was cut off."}, 400)
+        return self.send_json({"ok": True, **inspect_package(dest)})
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        try:
+            body = self.read_json()
+        except ValueError:
+            return self.send_json({"ok": False, "error": "bad json"}, 400)
+        try:
+            return self.route_post(p, body)
+        except Exception as e:  # noqa: BLE001
+            return self.send_json({"ok": False, "error": str(e)}, 500)
+
+    def route_post(self, p, body):
+        s = STATE["settings"]
+        # ----- open to any LAN device (TV + remotes)
+        if p == "/api/login":
+            if not s.get("pin") or str(body.get("pin", "")) == s["pin"]:
+                tok = secrets.token_urlsafe(24)
+                SESSIONS[tok] = time.time() + SESSION_TTL
+                return self.send_json({"ok": True, "token": tok})
+            time.sleep(0.6)
+            return self.send_json({"ok": False, "error": "Wrong PIN"}, 403)
+        if p == "/api/command":
+            return self.send_json(run_command(body, body.get("from", "remote")))
+        if p == "/api/launch":
+            return self.send_json(launch_app(body.get("id")))
+        if p == "/api/close":
+            return self.send_json(close_app())
+        if p == "/api/status":
+            STATUS.update({k: v for k, v in body.items() if k in ("page", "focus", "editing")})
+            broadcast({"type": "status", "status": STATUS}, role="remote")
+            return self.send_json({"ok": True})
+        if p == "/api/layout":  # select+hold edits made on the TV itself
+            with _lock:
+                if "apps_order" in body:
+                    order = {aid: i for i, aid in enumerate(body["apps_order"])}
+                    STATE["apps"].sort(key=lambda a: order.get(a["id"], 999))
+                for aid, hid in (body.get("apps_hidden") or {}).items():
+                    a = find_app(aid)
+                    if a:
+                        a["hidden"] = bool(hid)
+                for k in ("theme", "dark"):
+                    if k in body:
+                        STATE["settings"][k] = body[k]
+                if "home_cards" in body:
+                    known = {c["id"] for c in DEFAULT_STATE["home_cards"]}
+                    STATE["home_cards"] = [{"id": c["id"], "hidden": bool(c.get("hidden"))}
+                                           for c in body["home_cards"] if c.get("id") in known]
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/ha/service":
+            return self.send_json(ha.call_service(STATE["ha"], body))
+        if p == "/api/store/add":
+            return self.send_json(store_add(body))
+
+        # ----- Configuration Dashboard only
+        if self.need_auth():
+            return
+        if p == "/api/settings":
+            with _lock:
+                if "pin" in body:
+                    pin = str(body["pin"])
+                    if pin and not re.fullmatch(r"\d{4,8}", pin):
+                        return self.send_json({"ok": False, "error": "PIN must be 4 to 8 digits (or empty for no PIN)."}, 400)
+                for k, v in body.items():
+                    if k in ("weather", "news", "location") and isinstance(v, dict):
+                        s[k].update(v)
+                    elif k in DEFAULT_STATE["settings"]:
+                        s[k] = v
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/apps":
+            a = body.get("app") or {}
+            with _lock:
+                cur = find_app(a.get("id", "")) if a.get("id") else None
+                if cur:
+                    for k in ("name", "url", "color", "icon", "hidden"):
+                        if k in a:
+                            cur[k] = a[k]
+                    if cur.get("wrap") and isinstance(a.get("wrap"), dict):
+                        for k, v in a["wrap"].items():
+                            if k not in ("log", "package", "status"):
+                                cur["wrap"][k] = v
+                else:
+                    if not a.get("name"):
+                        return self.send_json({"ok": False, "error": "Name is required"}, 400)
+                    cur = {"id": slug(a["name"]), "name": a["name"], "type": a.get("type", "stream"),
+                           "url": a.get("url", ""), "brand": "custom", "color": a.get("color", "#4f8cff"),
+                           "icon": a.get("icon", "public"), "hidden": False, "builtin": False}
+                    STATE["apps"].append(cur)
+            bump()
+            return self.send_json({"ok": True, "app": cur})
+        if p == "/api/apps/order":
+            with _lock:
+                order = {aid: i for i, aid in enumerate(body.get("order", []))}
+                STATE["apps"].sort(key=lambda a: order.get(a["id"], 999))
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/apps/delete":
+            with _lock:
+                app = find_app(body.get("id", ""))
+                if not app:
+                    return self.send_json({"ok": False, "error": "no such app"}, 404)
+                if app.get("builtin"):
+                    app["hidden"] = True
+                else:
+                    STATE["apps"].remove(app)
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/wrap":
+            app = create_wrapped(body)
+            return self.send_json({"ok": True, "app": app})
+        if p == "/api/wrap/install":
+            app = find_app(body.get("id", ""))
+            if not app or not app.get("wrap"):
+                return self.send_json({"ok": False, "error": "no such wrapped app"}, 404)
+            with _lock:
+                prepare_wrapped(app)
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/shortcuts":
+            sc = body.get("shortcuts", [])[:16]
+            with _lock:
+                STATE["shortcuts"] = [{
+                    "id": x.get("id") or uuid.uuid4().hex[:6], "label": str(x.get("label", ""))[:24],
+                    "action": x.get("action", "launch"), "target": x.get("target", ""),
+                    "color": x.get("color", "#2bb59a"), "icon": x.get("icon", "bolt"),
+                } for x in sc]
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/ha":
+            with _lock:
+                h = STATE["ha"]
+                for k in ("enabled", "url", "demo"):
+                    if k in body:
+                        h[k] = body[k]
+                if body.get("token"):
+                    h["token"] = body["token"].strip()
+                if body.get("clear_token"):
+                    h["token"] = ""
+                if isinstance(body.get("features"), dict):
+                    h["features"].update(body["features"])
+                if isinstance(body.get("entities"), dict):
+                    h["entities"].update(body["entities"])
+                h["url"] = h["url"].rstrip("/")
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/logout":
+            SESSIONS.pop(self.headers.get("X-AMP-Token", ""), None)
+            return self.send_json({"ok": True})
+        return self.send_json({"ok": False, "error": "not found"}, 404)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Anything Media Player server")
+    ap.add_argument("--host", default="0.0.0.0", help="0.0.0.0 = reachable from the LAN (default)")
+    ap.add_argument("--port", type=int, default=8484)
+    args = ap.parse_args()
+    load_state()
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    srv.daemon_threads = True
+    print(f"Anything Media Player {VERSION}")
+    print(f"  Welcome        http://localhost:{args.port}/")
+    print(f"  Media          http://localhost:{args.port}/media")
+    print(f"  Configuration  http://localhost:{args.port}/config")
+    print(f"  Remote         http://localhost:{args.port}/remote")
+    if args.host == "0.0.0.0":
+        for ip in lan_ips():
+            print(f"  On the LAN     http://{ip}:{args.port}/")
+    print(f"  Launch mode: {STATE['settings']['launch_mode']}  (change it on Configuration > System)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

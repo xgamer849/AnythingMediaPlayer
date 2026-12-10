@@ -1,0 +1,587 @@
+/* Configuration Dashboard. */
+(() => {
+  const { $, $$, esc, api, toast, wx, ago, greet, day, tileHTML } = AMP;
+  let S = null, SYS = null, WX = null, NEWS = null, CAT = null, ENTS = null;
+  let page = (location.hash || '#overview').slice(1);
+  let wrapDraft = null;   // upload in progress on the App Wrapper page
+  let editApp = null;
+  let storeQ = '', storeCat = 'All';
+
+  const PAGES = [
+    ['overview', 'space_dashboard', 'Overview'], ['apps', 'apps', 'Apps'], ['wrapper', 'deployed_code', 'App Wrapper'],
+    ['store', 'shop', 'Google Play'], ['shortcuts', 'settings_remote', 'Remote Shortcuts'], ['ha', 'home_iot_device', 'Home Assistant'],
+    ['feeds', 'partly_cloudy_day', 'Weather & News'], ['layout', 'dashboard_customize', 'Media Dashboard'], ['system', 'settings', 'System'],
+  ];
+  const ICONS = ['movie', 'video_library', 'live_tv', 'tv', 'smart_display', 'music_note', 'radio', 'sports_esports', 'videogame_asset', 'sports_soccer', 'travel_explore', 'public', 'newspaper', 'partly_cloudy_day', 'home', 'lightbulb', 'videocam', 'thermostat', 'bolt', 'star', 'favorite', 'auto_awesome', 'apps', 'power_settings_new', 'volume_up', 'pause', 'nightlight', 'child_care', 'school', 'fitness_center'];
+  const KEYS = [['home', 'Home'], ['back', 'Back'], ['playpause', 'Play / pause'], ['mute', 'Mute'], ['vol_up', 'Volume up'], ['vol_down', 'Volume down'], ['menu', 'Menu']];
+  const DASH_PAGES = [['home', 'Home'], ['apps', 'Apps'], ['weather', 'Weather'], ['news', 'News'], ['store', 'Google Play'], ['cameras', 'Cameras'], ['lights', 'Lights'], ['climate', 'Climate'], ['music', 'Music']];
+
+  // ------------------------------------------------------------------ login
+  let pin = '';
+  function showLogin(hint) {
+    $('#shell').hidden = true; $('#login').hidden = false;
+    $('#lhint').textContent = hint || '';
+    $('#kp').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 'del', 0, 'go'].map(k => `<button data-k="${k}">${k === 'del' ? '<span class="ms">backspace</span>' : k === 'go' ? '<span class="ms">arrow_forward</span>' : k}</button>`).join('');
+    drawPins();
+  }
+  function drawPins() { $('#pins').innerHTML = Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join(''); }
+  async function tryLogin() {
+    const r = await api('/api/login', { pin });
+    if (r.ok) { AMP.setToken(r.token); pin = ''; return boot(); }
+    pin = ''; drawPins(); $('#pins').classList.add('bad'); setTimeout(() => $('#pins').classList.remove('bad'), 400);
+    $('#lhint').textContent = 'Wrong PIN';
+  }
+  $('#kp').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const k = b.dataset.k;
+    if (k === 'del') pin = pin.slice(0, -1);
+    else if (k === 'go') return tryLogin();
+    else if (pin.length < 8) pin += k;
+    drawPins();
+    if (pin.length >= 4 && S && !S.settings.pin_is_default && false) tryLogin();
+  });
+  document.addEventListener('keydown', e => {
+    if ($('#login').hidden) return;
+    if (/^\d$/.test(e.key) && pin.length < 8) { pin += e.key; drawPins(); }
+    if (e.key === 'Backspace') { pin = pin.slice(0, -1); drawPins(); }
+    if (e.key === 'Enter') tryLogin();
+  });
+  window.addEventListener('amp-auth', () => showLogin('Please sign in again.'));
+
+  // ------------------------------------------------------------------ shell
+  function renderRail() {
+    $('#rail').innerHTML = `<div class="ind" id="ind"></div><div class="logo"><span class="ms f">play_circle</span></div>` +
+      PAGES.map(([id, ic, l]) => `<a class="it${id === page ? ' on' : ''}" href="#${id}"><span class="ms${id === page ? ' f' : ''}">${ic}</span><span class="tip">${l}</span></a>`).join('') +
+      `<div class="sp"></div><a class="it" href="/" title="Welcome screen"><span class="ms">logout</span><span class="tip">Welcome screen</span></a>`;
+    requestAnimationFrame(() => {
+      const on = $('#rail .it.on'), ind = $('#ind');
+      if (on) { ind.style.top = on.offsetTop + 'px'; ind.style.left = on.offsetLeft + 'px'; }
+    });
+  }
+  function render() {
+    renderRail();
+    const p = PAGES.find(p => p[0] === page) || PAGES[0];
+    page = p[0];
+    $('#crumbTitle').textContent = p[2];
+    $('#page').innerHTML = R[page]();
+    after[page] && after[page]();
+  }
+  window.addEventListener('hashchange', () => { page = location.hash.slice(1) || 'overview'; editApp = null; render(); window.scrollTo(0, 0); });
+  $('#modeBtn').addEventListener('click', () => { document.body.classList.toggle('dark'); localStorage.setItem('ampCfgDark', document.body.classList.contains('dark') ? '1' : '0'); });
+
+  const tg = (on, attrs = '') => `<button class="tg${on ? ' on' : ''}" ${attrs}><i></i></button>`;
+  const chk = (title, desc, on, attrs) => `<div class="chk"><div class="mt"><b>${title}</b><small>${desc}</small></div>${tg(on, attrs)}</div>`;
+  async function saveSettings(body, msg = 'Saved') { const r = await api('/api/settings', body); r.ok ? toast(msg) : toast(r.error || 'Not saved'); return r; }
+
+  // ------------------------------------------------------------------ shared cards (weather + news, no HA needed)
+  function weatherCard() {
+    if (!S.settings.weather.show_on_config) return '';
+    let body = '<div class="muted">Loading…</div>';
+    if (WX && !WX.ok) body = `<div class="muted"><span class="ms">location_off</span> ${esc(WX.error)} <a href="#feeds">Set location</a></div>`;
+    else if (WX) {
+      const c = WX.current, w = wx(c.weather_code, c.is_day);
+      body = `<div class="now"><span class="ms f">${w.icon}</span><div><div class="t">${Math.round(c.temperature_2m)}°</div><div class="muted" style="font-size:13px">${w.text} · feels ${Math.round(c.apparent_temperature)}° · ${c.relative_humidity_2m}% humidity</div></div></div>
+        <div class="days">${WX.daily.slice(1, 7).map(d => `<div class="dd">${day(d.date)}<span class="ms f">${wx(d.code).icon}</span><b>${Math.round(d.hi)}°</b> ${Math.round(d.lo)}°</div>`).join('')}</div>`;
+    }
+    return `<div class="c wx an" style="--i:3"><h4><span class="dot"></span>Weather<small>${esc((S.settings.location.name || '').split(',')[0])}</small></h4>${body}</div>`;
+  }
+  function newsCard() {
+    if (!S.settings.news.show_on_config) return '';
+    const items = NEWS ? NEWS.slice(0, 6) : null;
+    return `<div class="c nw an" style="--i:4"><h4><span class="dot"></span>Top stories<small>Google News</small></h4>${!items ? '<div class="muted">Loading…</div>' :
+      items.map(n => `<div class="it" data-do="newsopen"><b>${esc(n.title)}</b><small>${esc(n.source)} · ${ago(n.ts)}</small>${n.summary ? `<p>${esc(n.summary)}</p>` : ''}</div>`).join('')}</div>`;
+  }
+
+  // ------------------------------------------------------------------ pages
+  const R = {}, after = {};
+
+  R.overview = () => {
+    const remotes = (SYS && SYS.devices || []).filter(d => d.role !== 'media');
+    const tv = (SYS && SYS.devices || []).some(d => d.role === 'media');
+    const ip = SYS && SYS.ips[0] ? `http://${SYS.ips[0]}:${SYS.port}` : location.origin;
+    return `<div class="grid g3">
+      <div class="c hero span2 an" style="--i:0"><div class="glow"></div><div class="big">${greet()}, <em>let's set things up</em></div>
+        <p>${esc(S.settings.device_name)} is serving all three dashboards. Phones and PCs on your network can open <b>${esc(ip)}</b>.</p>
+        <a class="hb" href="#wrapper"><span class="ms">deployed_code</span>Wrap an app</a><a class="hb" href="#store"><span class="ms">shop</span>Google Play</a>
+        <a class="hb" href="#shortcuts"><span class="ms">settings_remote</span>Remote shortcuts</a><a class="hb" href="#ha"><span class="ms">home_iot_device</span>Home Assistant</a></div>
+      <div class="c stat an" style="--i:1"><div class="ic"><span class="ms">tv</span></div><div class="n">${tv ? 'On' : 'Off'}</div><div class="l">Media Dashboard ${tv ? 'is open on the TV' : 'isn\'t open on the TV'}</div>
+        <div class="acts"><a class="btn ghost" href="/media" target="_blank"><span class="ms">open_in_new</span>Open</a></div></div>
+      <div class="c stat an" style="--i:2"><div class="ic"><span class="ms">apps</span></div><div class="n">${S.apps.filter(a => !a.hidden).length}</div><div class="l">apps on the dashboard · ${S.apps.filter(a => a.type === 'wrapped').length} wrapped</div></div>
+      <div class="c stat an" style="--i:2"><div class="ic"><span class="ms">settings_remote</span></div><div class="n">${remotes.length}</div><div class="l">remotes and config screens connected</div></div>
+      <div class="c stat an" style="--i:2"><div class="ic"><span class="ms">${S.settings.launch_mode === 'live' ? 'rocket_launch' : 'science'}</span></div><div class="n" style="font-size:22px;margin-top:6px">${S.settings.launch_mode === 'live' ? 'Live' : 'Preview'}</div><div class="l">${S.settings.launch_mode === 'live' ? 'Apps really start on this PC' : 'App launches are simulated'} · <a href="#system">change</a></div></div>
+      ${weatherCard()}${newsCard()}
+      <div class="c an" style="--i:5"><h4><span class="dot"></span>Home Assistant</h4><p class="muted" style="font-size:13px;margin:0 0 10px">${S.ha.enabled ? (S.ha.demo || !S.ha.token_set ? 'On, showing demo data until it\'s linked.' : 'Linked to ' + esc(S.ha.url)) : 'Off. Turn it on to add cameras, detections, lights, thermostats and Music Assistant.'}</p><a class="btn ghost" href="#ha">Set up</a></div>
+    </div>`;
+  };
+
+  // ---- Apps
+  R.apps = () => {
+    const rows = S.apps.map((a, i) => `<div class="row" data-id="${esc(a.id)}">
+      <div class="mini">${tileHTML(a)}</div>
+      <div class="mt"><b>${esc(a.name)} ${a.type === 'wrapped' ? '<span class="tag">wrapped</span>' : a.type === 'android' ? '<span class="tag warn">android</span>' : a.store_id ? '<span class="tag">play</span>' : ''}</b>
+        <small>${a.type === 'wrapped' ? esc(a.wrap.exe_path || a.wrap.package || '') : a.type === 'store' ? 'Opens the Google Play page' : esc(a.url || '')}</small></div>
+      <button class="ib" data-do="up" ${i === 0 ? 'disabled' : ''} title="Move up"><span class="ms">arrow_upward</span></button>
+      <button class="ib" data-do="down" ${i === S.apps.length - 1 ? 'disabled' : ''} title="Move down"><span class="ms">arrow_downward</span></button>
+      <button class="ib" data-do="test" title="Launch on the TV"><span class="ms">play_arrow</span></button>
+      <button class="ib" data-do="edit" title="Edit"><span class="ms">edit</span></button>
+      ${tg(!a.hidden, 'data-do="vis" title="Show on the dashboard"')}
+    </div>${editApp === a.id ? appEditor(a) : ''}`).join('');
+    return `<h1 class="ttl">Apps</h1><p class="ttls">Everything that shows on the Media Dashboard. The order here is the order on the TV; you can also hold OK on the TV to move or hide a tile.</p>
+      <div class="grid g2" style="grid-template-columns:1.5fr 1fr;align-items:start">
+        <div class="c">${rows}</div>
+        <div class="c"><h4><span class="dot"></span>Add a web app</h4><p class="muted" style="font-size:13px;margin:0">Any site that should open full screen, like a Jellyfin server or a streaming service.</p>
+          <label class="f">Name</label><input id="naName" placeholder="Jellyfin">
+          <label class="f">Web address</label><input id="naUrl" placeholder="http://192.168.1.20:8096">
+          <div class="form"><div><label class="f">Color</label><input id="naColor" type="color" value="#4f8cff" style="height:42px;padding:3px"></div>
+          <div><label class="f">Icon</label><select id="naIcon">${ICONS.map(i => `<option>${i}</option>`).join('')}</select></div></div>
+          <div class="acts"><button class="btn" data-do="addweb"><span class="ms">add</span>Add app</button></div></div>
+      </div>`;
+  };
+  function appEditor(a) {
+    return `<div class="c" style="margin:6px 0 12px;background:var(--card2)" data-id="${esc(a.id)}">
+      <div class="form"><div><label class="f">Name</label><input data-e="name" value="${esc(a.name)}"></div>
+      ${a.type === 'wrapped' ? `<div><label class="f">Program path</label><input data-e="exe_path" value="${esc(a.wrap.exe_path)}"></div>`
+        : a.type === 'store' ? '<div></div>' : `<div><label class="f">Web address</label><input data-e="url" value="${esc(a.url || '')}"></div>`}
+      ${a.brand === 'custom' ? `<div><label class="f">Color</label><input data-e="color" type="color" value="${esc(a.color || '#2bb59a')}" style="height:42px;padding:3px"></div>
+      <div><label class="f">Icon</label><select data-e="icon">${ICONS.map(i => `<option ${i === a.icon ? 'selected' : ''}>${i}</option>`).join('')}</select></div>` : ''}</div>
+      <div class="acts"><button class="btn" data-do="saveapp">Save</button><button class="btn ghost" data-do="cancel">Cancel</button>
+      ${a.builtin ? '' : '<button class="btn danger" data-do="delapp"><span class="ms">delete</span>Remove</button>'}</div></div>`;
+  }
+  after.apps = () => {
+    $('#page').onclick = async e => {
+      const b = e.target.closest('[data-do]'); if (!b) return;
+      const id = b.closest('[data-id]') && b.closest('[data-id]').dataset.id;
+      const i = S.apps.findIndex(a => a.id === id);
+      const d = b.dataset.do;
+      if (d === 'up' || d === 'down') {
+        const j = i + (d === 'up' ? -1 : 1); const [m] = S.apps.splice(i, 1); S.apps.splice(j, 0, m);
+        render(); await api('/api/apps/order', { order: S.apps.map(a => a.id) });
+      } else if (d === 'vis') {
+        S.apps[i].hidden = !S.apps[i].hidden; render();
+        await api('/api/apps', { app: { id, hidden: S.apps[i].hidden } });
+      } else if (d === 'test') {
+        const r = await api('/api/launch', { id }); toast(r.ok ? (r.mode === 'live' ? r.message : 'Shown on the TV (preview launch)') : r.error);
+      } else if (d === 'edit') { editApp = editApp === id ? null : id; render(); }
+      else if (d === 'cancel') { editApp = null; render(); }
+      else if (d === 'saveapp') {
+        const box = b.closest('.c'), a = S.apps[i], upd = { id };
+        $$('[data-e]', box).forEach(inp => { if (inp.dataset.e === 'exe_path') upd.wrap = { exe_path: inp.value.trim() }; else upd[inp.dataset.e] = inp.value; });
+        const r = await api('/api/apps', { app: upd }); editApp = null; toast(r.ok ? 'Saved' : r.error); await reload();
+      } else if (d === 'delapp') {
+        if (!confirm(`Remove ${S.apps[i].name} from the dashboard?`)) return;
+        await api('/api/apps/delete', { id }); editApp = null; toast('Removed'); await reload();
+      } else if (d === 'addweb') {
+        const name = $('#naName').value.trim(), url = $('#naUrl').value.trim();
+        if (!name || !/^https?:\/\//.test(url)) return toast('Enter a name and a web address starting with http:// or https://');
+        const r = await api('/api/apps', { app: { name, url, color: $('#naColor').value, icon: $('#naIcon').value, type: 'stream' } });
+        toast(r.ok ? `${name} added` : r.error); await reload();
+      }
+    };
+  };
+
+  // ---- App Wrapper
+  R.wrapper = () => {
+    const wrapped = S.apps.filter(a => a.type === 'wrapped');
+    const live = S.settings.launch_mode === 'live';
+    const d = wrapDraft;
+    return `<h1 class="ttl">App <em class="s">Wrapper</em></h1>
+      <p class="ttls">Upload a Windows program from this ${/Mobi|Android|iPhone/.test(navigator.userAgent) ? 'phone' : 'PC'} and it becomes an app on the TV. It runs borderless and full screen, and stray pop-ups and dialog boxes are closed for you. Good for a custom Plex-type server app, an ad-free browser, an emulator or a game launcher.</p>
+      ${live ? '' : `<div class="note warn"><span class="ms">science</span><div><b>Preview mode.</b> Packages upload and wrappers are created, but nothing is installed or started until you turn on Live mode on the <a href="#system">System</a> page.</div></div>`}
+      <div class="grid g2" style="grid-template-columns:1.25fr 1fr;align-items:start">
+      <div class="c">
+        <div class="steps"><span class="${!d ? 'on' : ''}"><i>1</i>Upload</span><span class="${d ? 'on' : ''}"><i>2</i>Install and window</span><span><i>3</i>On the TV</span></div>
+        ${!d ? `<label class="drop" id="drop"><input type="file" id="file" hidden accept=".exe,.msi,.zip,.msix,.appx,.bat,.cmd,.lnk">
+            <span class="ms">upload_file</span><b>Drop a program here or click to choose</b><span class="muted" style="font-size:13px">.exe, .msi, .zip (portable), .msix / .appx</span>
+            <div class="bar" id="upbar" hidden><i></i></div></label>
+          <div class="acts"><button class="btn ghost" data-do="existing"><span class="ms">folder_open</span>Use a program that's already installed</button></div>`
+        : wrapForm(d)}
+      </div>
+      <div class="c"><h4><span class="dot"></span>Wrapped apps<small>${wrapped.length}</small></h4>
+        ${wrapped.length ? wrapped.map(a => `<div class="row" data-id="${esc(a.id)}" style="flex-wrap:wrap"><div class="mini">${tileHTML(a)}</div>
+          <div class="mt"><b>${esc(a.name)} ${statusTag(a.wrap.status)}</b><small>${esc(a.wrap.exe_path || a.wrap.package || 'path not set')}</small></div>
+          <button class="ib" data-do="wtest" title="Launch on the TV"><span class="ms">play_arrow</span></button>
+          ${a.wrap.status === 'pending_install' ? '<button class="ib" data-do="winstall" title="Run the installer"><span class="ms">install_desktop</span></button>' : ''}
+          <button class="ib" data-do="wlog" title="Install log"><span class="ms">receipt_long</span></button>
+          <a class="ib" href="#apps" title="Edit in Apps"><span class="ms">edit</span></a>
+          <div class="log" id="log-${esc(a.id)}" hidden style="width:100%"></div></div>`).join('') : '<p class="muted" style="font-size:13px">Nothing wrapped yet.</p>'}
+        <details style="margin-top:12px"><summary>How the wrapper works</summary><p class="muted" style="font-size:13px;line-height:1.55">
+          <b>Portable</b> programs and zips run straight from the media PC. <b>Installers</b> run silently (MSI with /qn, EXE with the switch you give, /S by default), then the wrapper finds the installed program.
+          When the app starts, the wrapper strips the window's title bar and borders, stretches it over the TV, keeps it on top, and closes dialog boxes that belong to it.
+          The remote's arrows, OK, Back and text go straight to the app; Back or Home closes it and returns to the dashboard.</p></details>
+      </div></div>`;
+  };
+  const statusTag = s => ({ ready: '<span class="tag">ready</span>', installing: '<span class="tag warn">installing</span>', pending_install: '<span class="tag warn">install pending</span>', install_failed: '<span class="tag bad">install failed</span>' }[s] || '');
+  function wrapForm(d) {
+    const zip = d.kind === 'zip';
+    return `<div class="note"><span class="ms">${d.existing ? 'folder_open' : 'check_circle'}</span><div>${d.existing ? 'Wrapping a program that is already installed on the media PC.' : `<b>${esc(d.file)}</b> uploaded (${(d.size / 1048576).toFixed(1)} MB).`}</div></div>
+      <div class="form">
+        <div class="full"><label class="f">App name on the TV</label><input id="wName" value="${esc(d.name || '')}" placeholder="My Media Server"></div>
+        ${d.existing ? '' : `<div class="full"><label class="f">What is this file?</label><div class="seg" id="wMode">
+          <button data-m="portable" class="${d.mode === 'portable' ? 'on' : ''}">Portable program</button>
+          <button data-m="installer" class="${d.mode === 'installer' ? 'on' : ''}">Installer</button></div></div>`}
+        ${zip && d.mode === 'portable' ? `<div class="full"><label class="f">Program inside the zip</label><select id="wEntry">${(d.candidates || []).map(c => `<option>${esc(c)}</option>`).join('') || '<option value="">(no .exe found)</option>'}</select></div>` : ''}
+        ${d.mode === 'installer' && !d.existing ? `<div><label class="f">Silent install switch</label><input id="wSilent" placeholder="/S  (or /VERYSILENT, /quiet)"><small class="muted" style="font-size:11px">MSI files don't need one.</small></div>
+          <div><label class="f">Installed program path (optional)</label><input id="wExe" placeholder="Found after install if blank"></div>` : ''}
+        ${d.existing ? `<div class="full"><label class="f">Program path on the media PC</label><input id="wExe" placeholder="C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"></div>` : ''}
+        <div><label class="f">Launch options</label><input id="wArgs" placeholder="--fullscreen"></div>
+        <div><label class="f">Main window title contains</label><input id="wTitle" placeholder="Leave blank to pick the largest window"></div>
+        <div><label class="f">Tile color</label><input id="wColor" type="color" value="#2bb59a" style="height:42px;padding:3px"></div>
+        <div><label class="f">Tile icon</label><select id="wIcon">${ICONS.map(i => `<option>${i}</option>`).join('')}</select></div>
+      </div>
+      <div style="margin-top:8px">
+        ${chk('Borderless full screen', 'Removes the title bar and borders and fills the TV.', true, 'data-w="borderless"')}
+        ${chk('Close pop-ups and dialog boxes', 'Dialogs that belong to the app are closed as they appear.', true, 'data-w="suppress_dialogs"')}
+        ${chk('Keep on top', 'Stops other windows from covering the app.', true, 'data-w="topmost"')}
+        ${chk('Back closes the app', 'Back or Home on the remote returns to the dashboard.', true, 'data-w="close_on_back"')}
+      </div>
+      <div class="acts"><button class="btn" data-do="wcreate"><span class="ms">deployed_code</span>Create app</button><button class="btn ghost" data-do="wcancel">Start over</button></div>`;
+  }
+  after.wrapper = () => {
+    const drop = $('#drop');
+    if (drop) {
+      const up = f => upload(f);
+      $('#file').onchange = e => e.target.files[0] && up(e.target.files[0]);
+      drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+      drop.ondragleave = () => drop.classList.remove('over');
+      drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); e.dataTransfer.files[0] && up(e.dataTransfer.files[0]); };
+    }
+    const seg = $('#wMode');
+    if (seg) seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; wrapDraft.mode = b.dataset.m; wrapDraft.name = $('#wName').value; render(); };
+    $$('[data-w]').forEach(t => t.onclick = () => t.classList.toggle('on'));
+    $('#page').onclick = async e => {
+      const b = e.target.closest('[data-do]'); if (!b) return;
+      const d = b.dataset.do, id = b.closest('[data-id]') && b.closest('[data-id]').dataset.id;
+      if (d === 'existing') { wrapDraft = { existing: true, mode: 'existing' }; render(); }
+      else if (d === 'wcancel') { wrapDraft = null; render(); }
+      else if (d === 'wcreate') {
+        const body = { name: $('#wName').value.trim(), file: wrapDraft.file || '', install_mode: wrapDraft.mode,
+          exe_path: ($('#wExe') || {}).value || '', zip_entry: ($('#wEntry') || {}).value || '', silent_args: ($('#wSilent') || {}).value || '',
+          args: $('#wArgs').value, title_match: $('#wTitle').value, color: $('#wColor').value, icon: $('#wIcon').value };
+        $$('[data-w]').forEach(t => body[t.dataset.w] = t.classList.contains('on'));
+        if (!body.name) return toast('Give the app a name');
+        if (wrapDraft.existing && !body.exe_path) return toast('Enter the program path');
+        const r = await api('/api/wrap', body);
+        if (!r.ok) return toast(r.error);
+        wrapDraft = null; toast(`${r.app.name} is on the dashboard`); await reload();
+      } else if (d === 'wtest') {
+        const r = await api('/api/launch', { id }); toast(r.ok ? (r.mode === 'live' ? r.message : 'Shown on the TV (preview launch)') : r.error);
+      } else if (d === 'winstall') {
+        const r = await api('/api/wrap/install', { id }); toast(r.ok ? 'Started' : r.error); await reload();
+      } else if (d === 'wlog') {
+        const box = $('#log-' + CSS.escape(id)); box.hidden = !box.hidden;
+        if (!box.hidden) { const r = await api(`/api/apps/${encodeURIComponent(id)}/log`); box.textContent = (r.log || []).join('\n') || 'No log yet.'; }
+      }
+    };
+  };
+  function upload(file) {
+    const bar = $('#upbar'); bar.hidden = false;
+    const x = new XMLHttpRequest();
+    x.open('PUT', '/api/upload?name=' + encodeURIComponent(file.name));
+    if (AMP.token) x.setRequestHeader('X-AMP-Token', AMP.token);
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = e => { if (e.lengthComputable) $('i', bar).style.width = (e.loaded / e.total * 100) + '%'; };
+    x.onload = () => {
+      let r; try { r = JSON.parse(x.responseText); } catch { r = { ok: false, error: 'Upload failed' }; }
+      if (!r.ok) { bar.hidden = true; return toast(r.error); }
+      wrapDraft = { ...r, mode: r.suggest, name: file.name.replace(/\.(exe|msi|zip|msix|appx|bat|cmd|lnk)$/i, '').replace(/[-_.]?(setup|installer|install|x64|win64|win|portable)\b/ig, '').replace(/[-_]+/g, ' ').trim() };
+      render();
+    };
+    x.onerror = () => { bar.hidden = true; toast('Upload failed'); };
+    x.send(file);
+  }
+
+  // ---- Google Play
+  R.store = () => {
+    const have = new Set(S.apps.filter(a => a.store_id && !a.hidden).map(a => a.store_id));
+    const cats = ['All', ...new Set((CAT || []).map(c => c.category))];
+    const list = (CAT || []).filter(c => (storeCat === 'All' || c.category === storeCat) && c.name.toLowerCase().includes(storeQ.toLowerCase()));
+    return `<h1 class="ttl">Google <em class="s">Play</em></h1>
+      <p class="ttls">Add apps to the Media Dashboard. They're also on the TV under Apps &gt; Add from Google Play.</p>
+      <div class="note"><span class="ms">info</span><div>Windows 10/11 can't run the Play Store itself (Microsoft retired its Android subsystem), so each app here opens its <b>web version</b> full screen in the kiosk browser. Apps marked Android need an Android runtime on the media PC, which isn't included yet.</div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px"><input id="sq" placeholder="Search apps" value="${esc(storeQ)}" style="max-width:280px">
+        ${cats.map(c => `<button class="fch${c === storeCat ? ' on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+      <div class="store">${!CAT ? '<div class="muted">Loading…</div>' : list.map(it => `<div class="c sto">${tileHTML({ name: it.name, brand: 'custom', color: it.color, icon: it.icon, type: it.android_only ? 'android' : 'stream' })}
+        <div><b>${esc(it.name)}</b><br><small>${esc(it.category)}${it.needs_url ? ' · needs your server address' : ''}</small></div>
+        ${have.has(it.id) ? '<button class="btn ghost" disabled><span class="ms">check</span>Added</button>' : `<button class="btn" data-add="${esc(it.id)}"><span class="ms">add</span>Add</button>`}</div>`).join('')}</div>
+      <div class="c" style="margin-top:18px;max-width:640px"><h4><span class="dot"></span>Add from a Google Play link</h4>
+        <p class="muted" style="font-size:13px;margin:0">Paste the app's play.google.com link. If it has a web version, add its address so it runs on the TV.</p>
+        <label class="f">Google Play link</label><input id="pl" placeholder="https://play.google.com/store/apps/details?id=com.example.app">
+        <div class="form"><div><label class="f">Name</label><input id="plName" placeholder="Optional"></div><div><label class="f">Web version address</label><input id="plWeb" placeholder="https://… (optional)"></div></div>
+        <div class="acts"><button class="btn" data-do="playlink"><span class="ms">add_link</span>Add</button></div></div>`;
+  };
+  after.store = () => {
+    $('#sq').oninput = e => { storeQ = e.target.value; const pos = e.target.selectionStart; render(); const q = $('#sq'); q.focus(); q.setSelectionRange(pos, pos); };
+    $('#page').onclick = async e => {
+      const c = e.target.closest('[data-cat]'); if (c) { storeCat = c.dataset.cat; return render(); }
+      const a = e.target.closest('[data-add]');
+      if (a) {
+        const it = CAT.find(x => x.id === a.dataset.add);
+        const r = await api('/api/store/add', { id: it.id });
+        if (!r.ok) return toast(r.error);
+        if (it.needs_url) {
+          const url = prompt(`What's the address of your ${it.name} server?`, 'http://192.168.1.20:8096');
+          if (url) await api('/api/apps', { app: { id: r.app.id, url } });
+        }
+        toast(`${it.name} added`); return reload();
+      }
+      const b = e.target.closest('[data-do="playlink"]');
+      if (b) {
+        const r = await api('/api/store/add', { play_url: $('#pl').value.trim(), name: $('#plName').value.trim(), web_url: $('#plWeb').value.trim() });
+        toast(r.ok ? `${r.app.name} added${r.app.type === 'android' ? ' (needs an Android runtime to run)' : ''}` : r.error); if (r.ok) reload();
+      }
+    };
+  };
+
+  // ---- Remote shortcuts
+  let scDraft = null;
+  R.shortcuts = () => {
+    scDraft = scDraft || JSON.parse(JSON.stringify(S.shortcuts));
+    const ip = SYS && SYS.ips[0] ? `http://${SYS.ips[0]}:${SYS.port}` : location.origin;
+    const targets = s => s.action === 'launch' ? S.apps.map(a => [a.id, a.name]) : s.action === 'page' ? DASH_PAGES : KEYS;
+    return `<h1 class="ttl">Remote <em class="s">shortcuts</em></h1>
+      <p class="ttls">Programmable buttons on every Remote Dashboard and in the phone widgets. Each one can open an app, jump to a dashboard page, or press a remote key.</p>
+      <div class="grid g2" style="grid-template-columns:1.6fr 1fr;align-items:start">
+      <div class="c"><h4><span class="dot"></span>Buttons<small>${scDraft.length} of 16</small></h4>
+        ${scDraft.map((s, i) => `<div class="sce" data-i="${i}">
+          <input data-s="label" value="${esc(s.label)}" placeholder="Label">
+          <select data-s="action"><option value="launch" ${s.action === 'launch' ? 'selected' : ''}>Open app</option><option value="page" ${s.action === 'page' ? 'selected' : ''}>Go to page</option><option value="key" ${s.action === 'key' ? 'selected' : ''}>Remote key</option></select>
+          <select data-s="target">${targets(s).map(([v, l]) => `<option value="${esc(v)}" ${v === s.target ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+          <input data-s="color" type="color" value="${esc(s.color)}">
+          <select data-s="icon">${ICONS.map(ic => `<option ${ic === s.icon ? 'selected' : ''}>${ic}</option>`).join('')}</select>
+          <div style="display:flex;gap:4px"><button class="ib" data-do="scup" ${i === 0 ? 'disabled' : ''}><span class="ms">arrow_upward</span></button><button class="ib" data-do="scdel"><span class="ms">delete</span></button></div></div>`).join('')}
+        <div class="acts"><button class="btn ghost" data-do="scadd" ${scDraft.length >= 16 ? 'disabled' : ''}><span class="ms">add</span>Add button</button><button class="btn" data-do="scsave"><span class="ms">save</span>Save</button></div></div>
+      <div class="c"><h4><span class="dot"></span>Preview</h4><div class="scp">${scDraft.map(s => `<div class="s" style="--sc:${esc(s.color)}"><span class="ms f">${esc(s.icon)}</span>${esc(s.label)}</div>`).join('')}</div>
+        <h4 style="margin-top:20px"><span class="dot"></span>Phone widgets</h4>
+        <details open><summary>Android</summary><p class="muted" style="font-size:13px;line-height:1.55">Open <b>${esc(ip)}/remote</b> in Chrome, then menu &gt; <b>Add to Home screen</b>. Long-press the icon to reach your first four buttons, and drag them to the home screen as one-tap shortcuts. For a resizable widget, use a widget app such as <b>HTTP Shortcuts</b> with the calls below.</p></details>
+        <details><summary>iPhone and iPad</summary><p class="muted" style="font-size:13px;line-height:1.55">In Safari open <b>${esc(ip)}/remote</b>, tap Share &gt; <b>Add to Home Screen</b>. For a home-screen widget with your buttons, install the free <b>Scriptable</b> app and add <a href="/widgets/AnythingRemoteWidget.js" download>this widget script</a>, or build an Apple Shortcut with <i>Get contents of URL</i> using the calls below and add the Shortcuts widget.</p></details>
+        <details><summary>Calls for widgets and shortcuts</summary>${S.shortcuts.map(s => `<div style="margin:8px 0"><b style="font-size:12px">${esc(s.label)}</b>
+          <div class="code">${esc(ip)}/remote?do=${esc(s.action)}:${esc(s.target)}</div>
+          <div class="code" style="margin-top:4px">POST ${esc(ip)}/api/command  {"action":"${s.action === 'launch' ? 'launch' : s.action === 'page' ? 'page' : esc(s.target)}","value":"${s.action === 'key' ? '' : esc(s.target)}"}</div></div>`).join('')}</details>
+      </div></div>`;
+  };
+  after.shortcuts = () => {
+    $$('.sce [data-s]').forEach(inp => inp.onchange = () => {
+      const i = +inp.closest('.sce').dataset.i; scDraft[i][inp.dataset.s] = inp.value;
+      if (inp.dataset.s === 'action') { scDraft[i].target = inp.value === 'launch' ? S.apps[0].id : inp.value === 'page' ? 'home' : 'home'; render(); }
+      else if (inp.dataset.s === 'target' && scDraft[i].action === 'launch' && !scDraft[i].label) { scDraft[i].label = S.apps.find(a => a.id === inp.value).name; render(); }
+      else if (inp.dataset.s !== 'label') render();
+    });
+    $('#page').onclick = async e => {
+      const b = e.target.closest('[data-do]'); if (!b) return;
+      const i = b.closest('.sce') ? +b.closest('.sce').dataset.i : -1;
+      if (b.dataset.do === 'scadd') { scDraft.push({ label: 'New', action: 'launch', target: S.apps[0].id, color: '#2bb59a', icon: 'bolt' }); render(); }
+      if (b.dataset.do === 'scdel') { scDraft.splice(i, 1); render(); }
+      if (b.dataset.do === 'scup') { const [m] = scDraft.splice(i, 1); scDraft.splice(i - 1, 0, m); render(); }
+      if (b.dataset.do === 'scsave') {
+        scDraft.forEach(s => { if (s.action === 'key') { s.action = 'key'; } });
+        const r = await api('/api/shortcuts', { shortcuts: scDraft }); toast(r.ok ? 'Saved. Remotes update right away.' : r.error);
+        scDraft = null; await reload();
+      }
+    };
+  };
+
+  // ---- Home Assistant
+  R.ha = () => {
+    const h = S.ha, f = h.features;
+    const pick = (key, domain, label) => {
+      const list = (ENTS || []).filter(e => domain.includes(e.domain) && (domain[0] !== 'binary_sensor' || /_detected$|_motion$/.test(e.entity_id)));
+      const sel = new Set(h.entities[key] || []);
+      return `<details><summary>${label} <span class="muted" style="font-weight:400">· ${sel.size ? sel.size + ' picked' : 'automatic'}</span></summary>
+        <div class="ent">${ENTS ? list.map(e => `<label><input type="checkbox" data-ent="${key}" value="${esc(e.entity_id)}" ${sel.has(e.entity_id) ? 'checked' : ''}>${esc(e.name)}<small>${esc(e.entity_id)}</small></label>`).join('') || '<span class="muted">None found</span>' : '<span class="muted">Link Home Assistant to pick entities.</span>'}</div></details>`;
+    };
+    return `<h1 class="ttl">Home <em class="s">Assistant</em></h1>
+      <p class="ttls">Link Home Assistant to bring the Tigua dashboard features to the TV: UniFi Protect detections and cameras, light controls, thermostats, and Music Assistant. Weather and news don't need Home Assistant.</p>
+      <div class="grid g2" style="align-items:start">
+      <div class="c"><h4><span class="dot"></span>Connection</h4>
+        ${chk('Home Assistant app', 'Adds the Home Assistant cards and pages to the Media Dashboard.', h.enabled, 'data-ha="enabled"')}
+        ${chk('Demo data', 'Shows sample cameras, lights and thermostats so you can preview the cards before linking.', h.demo, 'data-ha="demo"')}
+        <label class="f">Home Assistant address</label><input id="haUrl" value="${esc(h.url)}" placeholder="http://homeassistant.local:8123">
+        <label class="f">Long-lived access token</label><input id="haTok" type="password" placeholder="${h.token_set ? 'Saved (enter a new one to replace it)' : 'Profile > Security > Long-lived access tokens'}">
+        <p class="muted" style="font-size:12px">The token stays on the media PC. Dashboards and remotes talk to Home Assistant through it.</p>
+        <div class="acts"><button class="btn" data-do="hasave"><span class="ms">link</span>Save</button><button class="btn ghost" data-do="hatest"><span class="ms">network_check</span>Test connection</button>
+        ${h.token_set ? '<button class="btn ghost" data-do="haclear">Forget token</button>' : ''}</div><div id="haRes" class="muted" style="font-size:13px;margin-top:10px"></div></div>
+      <div class="c"><h4><span class="dot"></span>Features on the Media Dashboard</h4>
+        ${chk('Greeting card stats', 'Lights on, inside temperature, humidity and cameras in the greeting card (it also shows the news headline).', f.greeting_stats, 'data-hf="greeting_stats"')}
+        ${chk('Protect detections', 'Swipeable person, vehicle, animal and package detections on Home and the Cameras page.', f.detections, 'data-hf="detections"')}
+        ${chk('Cameras', 'Camera card on Home and a Cameras page with live snapshots.', f.cameras, 'data-hf="cameras"')}
+        ${chk('Light controls', 'Quick lights card and a Lights page.', f.lights, 'data-hf="lights"')}
+        ${chk('Thermostats', 'Thermostat cards on Home and a Climate page with the weather.', f.thermostats, 'data-hf="thermostats"')}
+        ${chk('Music Assistant', 'Now-playing card and a Music page with player controls.', f.music, 'data-hf="music"')}
+      </div>
+      <div class="c span2"><h4><span class="dot"></span>Entities<small>${ENTS ? (h.demo || !h.token_set ? 'demo list' : ENTS.length + ' found') : ''}</small></h4>
+        <p class="muted" style="font-size:13px;margin-top:0">Leave a list empty to pick automatically.</p>
+        <div class="grid g2">${pick('cameras', ['camera'], 'Cameras')}${pick('lights', ['light'], 'Lights')}${pick('climate', ['climate'], 'Thermostats')}${pick('media_players', ['media_player'], 'Music players')}${pick('detections', ['binary_sensor'], 'Detection sensors')}</div>
+        <div class="acts"><button class="btn" data-do="haents"><span class="ms">save</span>Save entities</button></div></div>
+      </div>`;
+  };
+  after.ha = () => {
+    if (!ENTS) api('/api/ha/entities').then(r => { if (r.ok) { ENTS = r.entities; if (page === 'ha') render(); } });
+    $('#page').onclick = async e => {
+      const t = e.target.closest('[data-ha],[data-hf]');
+      if (t) {
+        t.classList.toggle('on');
+        const on = t.classList.contains('on');
+        const body = t.dataset.ha ? { [t.dataset.ha]: on } : { features: { [t.dataset.hf]: on } };
+        const r = await api('/api/ha', body); toast(r.ok ? 'Saved' : r.error); ENTS = null; return reload();
+      }
+      const b = e.target.closest('[data-do]'); if (!b) return;
+      if (b.dataset.do === 'hasave') {
+        const r = await api('/api/ha', { url: $('#haUrl').value.trim(), token: $('#haTok').value.trim(), ...($('#haTok').value.trim() ? { demo: false, enabled: true } : {}) });
+        toast(r.ok ? 'Saved' : r.error); ENTS = null; await reload();
+        const t2 = await api('/api/ha/test'); $('#haRes').textContent = t2.ok ? `Connected to ${t2.name} (Home Assistant ${t2.version}).` : t2.error;
+      }
+      if (b.dataset.do === 'hatest') { $('#haRes').textContent = 'Testing…'; const r = await api('/api/ha/test'); $('#haRes').textContent = r.ok ? `Connected to ${r.name} (Home Assistant ${r.version}).` : r.error; }
+      if (b.dataset.do === 'haclear') { await api('/api/ha', { clear_token: true }); toast('Token removed'); ENTS = null; reload(); }
+      if (b.dataset.do === 'haents') {
+        const ents = { cameras: [], lights: [], climate: [], media_players: [], detections: [] };
+        $$('[data-ent]:checked').forEach(c => ents[c.dataset.ent].push(c.value));
+        const r = await api('/api/ha', { entities: ents }); toast(r.ok ? 'Saved' : r.error); reload();
+      }
+    };
+  };
+
+  // ---- Weather & News
+  R.feeds = () => {
+    const s = S.settings;
+    return `<h1 class="ttl">Weather <em class="s">&amp;</em> News</h1>
+      <p class="ttls">These work without Home Assistant. Weather comes from Open-Meteo and news from Google News; neither needs an account.</p>
+      <div class="grid g2" style="align-items:start">
+      <div class="c"><h4><span class="dot"></span>Weather</h4>
+        <label class="f">Location</label><div style="display:flex;gap:8px"><input id="locq" placeholder="Search a city or ZIP" value="${esc(s.location.name || '')}"><button class="btn" data-do="locsearch"><span class="ms">search</span></button></div>
+        <div id="locres"></div>
+        <label class="f">Units</label><div class="seg" id="units"><button data-u="fahrenheit" class="${s.units === 'fahrenheit' ? 'on' : ''}">°F, mph</button><button data-u="celsius" class="${s.units === 'celsius' ? 'on' : ''}">°C, km/h</button></div>
+        <div style="margin-top:10px">${chk('On the Media Dashboard', 'Weather card on Home, the Weather page and the top-bar pill.', s.weather.show_on_media, 'data-set="weather.show_on_media"')}
+        ${chk('On the Configuration Dashboard', 'Weather card on the Overview page.', s.weather.show_on_config, 'data-set="weather.show_on_config"')}</div></div>
+      <div class="c"><h4><span class="dot"></span>News</h4>
+        <label class="f">Local news search</label><div style="display:flex;gap:8px"><input id="newsq" placeholder="${esc((s.location.name || 'Your town').split(',')[0])}" value="${esc(s.news.local_query || '')}"><button class="btn" data-do="newsq">Save</button></div>
+        <p class="muted" style="font-size:12px">Used by the Local tab on the TV. Blank uses your weather location.</p>
+        ${chk('On the Media Dashboard', 'News card on Home, the headline in the greeting card, and the News page.', s.news.show_on_media, 'data-set="news.show_on_media"')}
+        ${chk('On the Configuration Dashboard', 'Top stories on the Overview page.', s.news.show_on_config, 'data-set="news.show_on_config"')}</div>
+      ${weatherCard()}${newsCard()}</div>`;
+  };
+  after.feeds = () => {
+    $('#page').onclick = async e => {
+      const t = e.target.closest('[data-set]');
+      if (t) { t.classList.toggle('on'); const [k, sub] = t.dataset.set.split('.'); await saveSettings({ [k]: { [sub]: t.classList.contains('on') } }); return reload(); }
+      const u = e.target.closest('[data-u]');
+      if (u) { await saveSettings({ units: u.dataset.u }); WX = null; await reload(); return loadFeeds(); }
+      const r = e.target.closest('[data-loc]');
+      if (r) { const loc = JSON.parse(r.dataset.loc); await saveSettings({ location: loc }, `Location set to ${loc.name}`); WX = null; await reload(); return loadFeeds(); }
+      const b = e.target.closest('[data-do]'); if (!b) return;
+      if (b.dataset.do === 'locsearch') {
+        const g = await api('/api/geocode?q=' + encodeURIComponent($('#locq').value));
+        $('#locres').innerHTML = (g.results || []).map(x => `<div class="row" style="cursor:pointer" data-loc='${esc(JSON.stringify(x))}'><span class="ms">location_on</span><div class="mt"><b>${esc(x.name)}</b><small>${x.lat.toFixed(2)}, ${x.lon.toFixed(2)}</small></div></div>`).join('') || '<p class="muted">No matches</p>';
+      }
+      if (b.dataset.do === 'newsq') { await saveSettings({ news: { local_query: $('#newsq').value.trim() } }); reload(); }
+    };
+    $('#locq').onkeydown = e => { if (e.key === 'Enter') $('[data-do="locsearch"]').click(); };
+  };
+
+  // ---- Media Dashboard layout
+  R.layout = () => {
+    const s = S.settings;
+    const NAMES = { greeting: ['Greeting', 'waving_hand', ''], weather: ['Weather', 'partly_cloudy_day', ''], apps: ['Apps', 'apps', ''], news: ['News', 'newspaper', ''], thermostats: ['Thermostats', 'thermostat', 'ha'], music: ['Music Assistant', 'music_note', 'ha'], detections: ['Protect detections', 'frame_person', 'ha'], cameras: ['Cameras', 'videocam', 'ha'], lights: ['Quick lights', 'lightbulb', 'ha'] };
+    return `<h1 class="ttl">Media <em class="s">Dashboard</em></h1>
+      <p class="ttls">Card order and look on the TV. On the TV itself, hold OK (or press and hold) on any app or card to move or hide it.</p>
+      <div class="grid g2" style="align-items:start">
+      <div class="c"><h4><span class="dot"></span>Home cards</h4>${S.home_cards.map((c, i) => `<div class="row" data-i="${i}"><span class="ms" style="color:var(--a2)">${NAMES[c.id][1]}</span>
+        <div class="mt"><b>${NAMES[c.id][0]} ${NAMES[c.id][2] === 'ha' ? '<span class="tag">home assistant</span>' : ''}</b><small>${NAMES[c.id][2] === 'ha' && !S.ha.enabled ? 'Shows once the Home Assistant app is on' : c.hidden ? 'Hidden' : 'Shown'}</small></div>
+        <button class="ib" data-do="cup" ${i === 0 ? 'disabled' : ''}><span class="ms">arrow_upward</span></button><button class="ib" data-do="cdown" ${i === S.home_cards.length - 1 ? 'disabled' : ''}><span class="ms">arrow_downward</span></button>
+        ${tg(!c.hidden, 'data-do="cvis"')}</div>`).join('')}</div>
+      <div class="c"><h4><span class="dot"></span>Look</h4>
+        <label class="f">Color</label><div>${[['mint', '#2bb59a'], ['coral', '#ff8a7a'], ['blue', '#4f8cff'], ['violet', '#9a7bff']].map(([t, c]) => `<button class="sw${s.theme === t ? ' on' : ''}" style="background:${c}" data-theme="${t}" title="${t}"></button>`).join('')}</div>
+        ${chk('Dark mode', 'Recommended for TVs.', s.dark, 'data-set="dark"')}
+        ${chk('24-hour clock', '', s.clock_24h, 'data-set="clock_24h"')}
+        <label class="f">Media player name</label><div style="display:flex;gap:8px"><input id="devName" value="${esc(s.device_name)}"><button class="btn" data-do="devname">Save</button></div></div></div>`;
+  };
+  after.layout = () => {
+    $('#page').onclick = async e => {
+      const th = e.target.closest('[data-theme]');
+      if (th && th.classList.contains('sw')) { await saveSettings({ theme: th.dataset.theme }); applyCfgTheme(); return reload(); }
+      const t = e.target.closest('[data-set]');
+      if (t) { t.classList.toggle('on'); await saveSettings({ [t.dataset.set]: t.classList.contains('on') }); return reload(); }
+      const b = e.target.closest('[data-do]'); if (!b) return;
+      const i = b.closest('[data-i]') ? +b.closest('[data-i]').dataset.i : -1;
+      if (b.dataset.do === 'devname') { await saveSettings({ device_name: $('#devName').value.trim() || 'Media PC' }); return reload(); }
+      const cards = S.home_cards;
+      if (b.dataset.do === 'cup' || b.dataset.do === 'cdown') { const j = i + (b.dataset.do === 'cup' ? -1 : 1); const [m] = cards.splice(i, 1); cards.splice(j, 0, m); }
+      if (b.dataset.do === 'cvis') cards[i].hidden = !cards[i].hidden;
+      render(); await api('/api/layout', { home_cards: cards });
+    };
+  };
+
+  // ---- System
+  R.system = () => {
+    const s = S.settings;
+    const ips = SYS ? SYS.ips : [];
+    return `<h1 class="ttl">System</h1>
+      <div class="grid g2" style="align-items:start">
+      <div class="c"><h4><span class="dot"></span>Launch mode</h4>
+        <div class="seg" id="lmode"><button data-m="simulate" class="${s.launch_mode !== 'live' ? 'on' : ''}">Preview (simulate)</button><button data-m="live" class="${s.launch_mode === 'live' ? 'on' : ''}" ${SYS && !SYS.live_capable ? 'disabled' : ''}>Live</button></div>
+        <p class="muted" style="font-size:13px;line-height:1.5">${s.launch_mode === 'live' ? '<b>Live:</b> apps really start on this PC. Streaming apps open in the kiosk browser, wrapped programs run full screen, installers run silently, and the remote\'s keys and volume go to Windows.' : '<b>Preview:</b> the TV shows a launch screen instead of starting anything, and installers wait. Use this while you set things up on a PC that isn\'t the media PC.'}</p>
+        <label class="f">Kiosk browser for streaming apps</label>
+        <select id="brw"><option value="">Automatic (${SYS && SYS.browsers[0] ? esc(SYS.browsers[0].name) : 'none found'})</option>${(SYS ? SYS.browsers : []).map(b => `<option value="${esc(b.path)}" ${b.path === s.browser_path ? 'selected' : ''}>${esc(b.name)} · ${esc(b.path)}</option>`).join('')}</select>
+        <p class="muted" style="font-size:12px">Brave is preferred (built-in ad blocking). To add it to the media PC, run <span class="code" style="display:inline">tools\\install-browser.ps1</span>.</p></div>
+      <div class="c"><h4><span class="dot"></span>Configuration PIN</h4>
+        <p class="muted" style="font-size:13px">${s.pin_is_default ? '<b>The PIN is still the default 0000.</b> Change it so others on your network can\'t change settings.' : s.pin_set ? 'A PIN protects this dashboard.' : 'No PIN: anyone on your network can change settings.'}</p>
+        <div style="display:flex;gap:8px"><input id="newPin" inputmode="numeric" maxlength="8" placeholder="New PIN (4 to 8 digits)"><button class="btn" data-do="pin">Save</button></div>
+        <div class="acts"><button class="btn ghost" data-do="nopin">Remove the PIN</button><button class="btn ghost" data-do="logout"><span class="ms">logout</span>Sign out</button></div></div>
+      <div class="c"><h4><span class="dot"></span>Addresses</h4>
+        ${['/', '/media', '/config', '/remote'].map(p => `<div class="row"><div class="mt"><b>${{ '/': 'Welcome', '/media': 'Media Dashboard', '/config': 'Configuration Dashboard', '/remote': 'Remote Dashboard' }[p]}</b>
+          ${[location.origin, ...ips.map(ip => `http://${ip}:${SYS.port}`)].map(o => `<small>${esc(o + p)}</small>`).join('')}</div></div>`).join('')}</div>
+      <div class="c"><h4><span class="dot"></span>Connected now</h4>${(SYS ? SYS.devices : []).map(d => `<div class="row"><span class="ms">${d.role === 'media' ? 'tv' : d.role === 'config' ? 'tune' : 'settings_remote'}</span><div class="mt"><b>${esc(d.name)}</b><small>${esc(d.role)} · ${esc(d.ip)} · since ${new Date(d.since * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div></div>`).join('') || '<p class="muted">Nobody</p>'}
+        <p class="muted" style="font-size:12px;margin-top:12px">Anything Media Player ${SYS ? esc(SYS.version) : ''} · ${SYS ? esc(SYS.platform) : ''}</p></div></div>`;
+  };
+  after.system = () => {
+    $('#page').onclick = async e => {
+      const m = e.target.closest('#lmode [data-m]');
+      if (m) {
+        if (m.dataset.m === 'live' && !confirm('Live mode starts programs on this PC when someone picks an app on the TV or a remote. Turn it on?')) return;
+        await saveSettings({ launch_mode: m.dataset.m }); return reload();
+      }
+      const b = e.target.closest('[data-do]'); if (!b) return;
+      if (b.dataset.do === 'pin') { const r = await saveSettings({ pin: $('#newPin').value.trim() }, 'PIN changed'); if (r.ok) reload(); }
+      if (b.dataset.do === 'nopin' && confirm('Remove the PIN? Anyone on your network could change settings.')) { await saveSettings({ pin: '' }, 'PIN removed'); reload(); }
+      if (b.dataset.do === 'logout') { await api('/api/logout', {}); AMP.setToken(''); location.reload(); }
+    };
+    $('#brw').onchange = e => saveSettings({ browser_path: e.target.value });
+  };
+
+  // ------------------------------------------------------------------ data
+  document.addEventListener('click', e => { const it = e.target.closest('[data-do="newsopen"]'); if (it) it.classList.toggle('open'); });
+  function applyCfgTheme() {
+    document.body.dataset.theme = S.settings.theme;
+    const pref = localStorage.getItem('ampCfgDark');
+    document.body.classList.toggle('dark', pref ? pref === '1' : matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  async function reload() {
+    S = await api('/api/state');
+    SYS = await api('/api/system');
+    applyCfgTheme();
+    render();
+  }
+  async function loadFeeds() {
+    const [w, n] = await Promise.all([api('/api/weather'), api('/api/news?topic=TOP')]);
+    WX = w; NEWS = n.items || [];
+    if (['overview', 'feeds'].includes(page)) render();
+  }
+  async function boot() {
+    const ses = await api('/api/session');
+    S = await api('/api/state');
+    applyCfgTheme();
+    if (!ses.ok) return showLogin(S.settings.pin_is_default ? 'The PIN is 0000 until you change it on the System page.' : '');
+    $('#login').hidden = true; $('#shell').hidden = false;
+    SYS = await api('/api/system');
+    render();
+    loadFeeds();
+    api('/api/catalog').then(r => { CAT = r.items || []; if (page === 'store') render(); });
+    if (!window.__ev) {
+      window.__ev = 1;
+      AMP.events('config', 'Configuration Dashboard', async m => {
+        if (m.type === 'state' && !document.activeElement.matches('input,select,textarea')) { S = await api('/api/state'); if (!['shortcuts'].includes(page) && !wrapDraft) render(); }
+        if (m.type === 'devices' && SYS) { SYS.devices = m.devices; if (['system', 'overview'].includes(page)) render(); }
+      });
+    }
+  }
+  boot();
+})();

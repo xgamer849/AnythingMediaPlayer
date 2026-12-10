@@ -1,3 +1,63 @@
 # Anything Media Player
 
-A lightweight web-based media player dashboard for Windows media PCs.
+A lightweight, web-based media player dashboard for a Windows 10/11 media PC hooked up to a TV.
+The media PC also acts as a LAN server, so phones and PCs can configure it and use it as a remote.
+
+Python standard library only (no installs). Visual design borrowed from the Tigua "fluid" Home Assistant dashboard.
+
+## Three dashboards, one server
+
+| Address | Dashboard | Runs on |
+|---|---|---|
+| `/` | Welcome screen: pick Remote or Configuration | any browser |
+| `/media` | **Media Dashboard** (10-foot TV UI) | the media PC, full screen |
+| `/config` | **Configuration Dashboard** (PIN protected, default `0000`) | any PC or phone on the LAN |
+| `/remote` | **Remote Dashboard** (installable as a phone app) | any PC or phone on the LAN |
+
+## Run it
+
+```powershell
+python server.py                 # reachable on the LAN at http://<media-pc-ip>:8484/
+python server.py --host 127.0.0.1  # this PC only
+```
+
+Windows may ask to allow Python through the firewall the first time; allow it on private networks so phones can connect.
+`tools\kiosk-autostart.ps1` makes the media PC open `/media` full screen at sign-in.
+
+## What's in it
+
+**Media Dashboard (TV)**
+- Pill rail with a sliding glowing indicator, glass cards, staggered entrance, dark/light and 4 accent colors.
+- Full arrow-key / remote navigation with a focus ring. **Select + hold** (hold OK, Enter, or press-and-hold) on any app tile or card: Move (arrows, then OK) or Hide. Hidden items come back from the tune button (Dashboard settings) or the Apps page.
+- Built-in apps: Netflix, Prime Video, Plex, Disney+, Paramount+, Tubi, Apple TV, HBO Max, a Browser (Brave/Chromium kiosk) and Google Play.
+- Pages: Home, Apps, Weather, News, and with Home Assistant: Cameras (+ Protect detections), Lights, Climate, Music.
+- Weather (Open-Meteo) and news (Google News) work **without Home Assistant**. News opens in a reader; the dashboard never leaves itself.
+
+**Configuration Dashboard**
+- Overview with weather and news cards, status and connected devices.
+- Apps: reorder, show/hide, edit, add any web app, test-launch on the TV.
+- **App Wrapper**: upload an .exe / .msi / .zip / .msix from the PC or phone you're on. Portable apps are extracted; installers run silently. The wrapped window is made borderless full screen on the TV, kept on top, and its dialog boxes are closed automatically. Remote keys and text go to the app; Back/Home closes it.
+- Google Play: catalog of apps with web versions, plus "add from a Play link".
+- Remote Shortcuts: up to 16 programmable buttons (open app, go to page, or remote key), with phone widget setup.
+- Home Assistant: URL + long-lived token (kept on the media PC), test connection, demo data, and per-feature toggles: greeting stats, Protect detections, cameras, lights, thermostats, Music Assistant, with entity pickers.
+- Weather & News: location search, units, where each card shows. Media Dashboard layout and look. System: Preview/Live launch mode, kiosk browser, PIN.
+
+**Remote Dashboard**
+- D-pad with swipe, OK (hold = select+hold), Back, Home, Menu, volume, mute, play/pause, keyboard, shortcut buttons, live "now playing" status.
+- Installable to the home screen (manifest + service worker); the first four shortcuts become long-press app shortcuts. `?widget=1` is a compact layout; `?do=launch:netflix` runs a shortcut.
+- `web/widgets/AnythingRemoteWidget.js` is an iOS home-screen widget for the Scriptable app.
+
+## What's stubbed or limited (first version)
+
+- **Preview vs Live.** The default is Preview: launching shows a splash on the TV instead of starting anything. Turn on Live (System page) on the real media PC to start apps, run installers, and send keys/volume to Windows.
+- **Streaming apps** open their websites in a Chromium-family browser in kiosk mode. No browser binary is bundled; `tools\install-browser.ps1` installs Brave via winget.
+- **Google Play.** Windows can't run the Play Store (Microsoft retired its Android subsystem), so catalog apps open their web versions. Android-only apps are marked and need an Android runtime that isn't included.
+- **Native widgets.** No native Android/iOS app yet. Widgets are the installable web remote, home-screen shortcuts, the Scriptable widget, and HTTP calls for Apple Shortcuts / HTTP Shortcuts.
+- **App Wrapper** window handling is best-effort Win32 (borderless + topmost + closing `#32770` dialogs and owned windows). Apps with their own launchers or UAC prompts may need the "window title contains" option or manual steps.
+- **Detections** use each camera's current snapshot, not the Protect event thumbnail.
+- **HTTP on the LAN.** Phones get the full installable-app behavior only over HTTPS or localhost; over plain LAN HTTP, "Add to Home Screen" still works as a shortcut.
+
+## API (for widgets and automations)
+
+`POST /api/command` with `{"action": "up|down|left|right|ok|ok_hold|back|home|menu|vol_up|vol_down|mute|playpause|text|page|launch", "value": "..."}`.
+`GET /api/state`, `GET /api/events` (Server-Sent Events). Config endpoints need the `X-AMP-Token` from `POST /api/login`.
