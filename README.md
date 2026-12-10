@@ -54,11 +54,15 @@ Windows may ask to allow Python through the firewall the first time; allow it on
 - **Network settings** (Configuration > Network & Files): extra subnets, specific IPs (SMB, DLNA or both, with optional SMB credentials), Scan now.
 - **Weather and News pages ported from the Tigua dashboard**: animated condition hero, next hours, 7-day cards with a per-day Temperature / Precipitation / Wind / Humidity detail (US: rain chance raised with the National Weather Service); News with a rotating Breaking hero and ticker, Video reports (All/Local/National/Global), category tabs with counts, Saved, Recent/Today/This week/Pick a date, a Sources filter, a Local column and the in-dashboard reader (`reader.py`). VLC is needed on the media PC for RTSP cameras and transcoding.
 
+### Android apps (.apk) in the App Wrapper
+Upload an .apk on the App Wrapper page and it becomes a tile on the TV. Windows has no built-in Android runtime any more (Microsoft retired the Windows Subsystem for Android in March 2025), so the media PC needs an emulator: Android Studio's emulator (an Android TV virtual device fits a remote best), BlueStacks 5, LDPlayer 9 or MEmu. `android.py` finds it, starts it if needed, installs the .apk with `adb install`, opens the app, makes the emulator window borderless and full screen, and sends the remote's arrows, OK, Back and text to Android with `adb shell input`. Home returns to the dashboard and leaves the emulator running (minimized) so the next Android app opens fast. Installing and launching happen in Live mode only.
+Limits: apps that need Google Play services or Widevine DRM (Netflix, Disney+, Prime Video…) usually won't play in an emulator; ARM-only apps need ARM translation (BlueStacks, LDPlayer, or an Android 11+ SDK image).
+
 ## What's stubbed or limited (first version)
 
 - **Preview vs Live.** The default is Preview: launching shows a splash on the TV instead of starting anything. Turn on Live (System page) on the real media PC to start apps, run installers, and send keys/volume to Windows.
 - **Streaming apps** open their websites in a Chromium-family browser in kiosk mode. No browser binary is bundled; `tools\install-browser.ps1` installs Brave via winget.
-- **Google Play.** Windows can't run the Play Store (Microsoft retired its Android subsystem), so catalog apps open their web versions. Android-only apps are marked and need an Android runtime that isn't included.
+- **Google Play.** Windows can't run the Play Store (Microsoft retired its Android subsystem), so catalog apps open their web versions. Android-only apps are marked; their .apk can be installed through the App Wrapper (needs an Android emulator on the media PC, see below).
 - **Native widgets.** No native Android/iOS app yet. Widgets are the installable web remote, home-screen shortcuts, the Scriptable widget, and HTTP calls for Apple Shortcuts / HTTP Shortcuts.
 - **App Wrapper** window handling is best-effort Win32 (borderless + topmost + closing `#32770` dialogs and owned windows). Apps with their own launchers or UAC prompts may need the "window title contains" option or manual steps.
 - **Detections** use each camera's current snapshot, not the Protect event thumbnail.

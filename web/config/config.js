@@ -185,46 +185,61 @@
     const live = S.settings.launch_mode === 'live';
     const d = wrapDraft;
     return `<h1 class="ttl">App <em class="s">Wrapper</em></h1>
-      <p class="ttls">Upload a Windows program from this ${/Mobi|Android|iPhone/.test(navigator.userAgent) ? 'phone' : 'PC'} and it becomes an app on the TV. It runs borderless and full screen, and stray pop-ups and dialog boxes are closed for you. Good for a custom Plex-type server app, an ad-free browser, an emulator or a game launcher.</p>
+      <p class="ttls">Upload a Windows program or an Android app (.apk) from this ${/Mobi|Android|iPhone/.test(navigator.userAgent) ? 'phone' : 'PC'} and it becomes an app on the TV. It runs borderless and full screen, and stray pop-ups and dialog boxes are closed for you. Good for a custom Plex-type server app, an ad-free browser, an emulator or a game launcher.</p>
       ${live ? '' : `<div class="note warn"><span class="ms">science</span><div><b>Preview mode.</b> Packages upload and wrappers are created, but nothing is installed or started until you turn on Live mode on the <a href="#system">System</a> page.</div></div>`}
       <div class="grid g2" style="grid-template-columns:1.25fr 1fr;align-items:start">
       <div class="c">
         <div class="steps"><span class="${!d ? 'on' : ''}"><i>1</i>Upload</span><span class="${d ? 'on' : ''}"><i>2</i>Install and window</span><span><i>3</i>On the TV</span></div>
-        ${!d ? `<label class="drop" id="drop"><input type="file" id="file" hidden accept=".exe,.msi,.zip,.msix,.appx,.bat,.cmd,.lnk">
-            <span class="ms">upload_file</span><b>Drop a program here or click to choose</b><span class="muted" style="font-size:13px">.exe, .msi, .zip (portable), .msix / .appx</span>
+        ${!d ? `<label class="drop" id="drop"><input type="file" id="file" hidden accept=".exe,.msi,.zip,.msix,.appx,.bat,.cmd,.lnk,.apk">
+            <span class="ms">upload_file</span><b>Drop a program here or click to choose</b><span class="muted" style="font-size:13px">.exe, .msi, .zip (portable), .msix / .appx, or an Android .apk</span>
             <div class="bar" id="upbar" hidden><i></i></div></label>
           <div class="acts"><button class="btn ghost" data-do="existing"><span class="ms">folder_open</span>Use a program that's already installed</button></div>`
         : wrapForm(d)}
       </div>
       <div class="c"><h4><span class="dot"></span>Wrapped apps<small>${wrapped.length}</small></h4>
         ${wrapped.length ? wrapped.map(a => `<div class="row" data-id="${esc(a.id)}" style="flex-wrap:wrap"><div class="mini">${tileHTML(a)}</div>
-          <div class="mt"><b>${esc(a.name)} ${statusTag(a.wrap.status)}</b><small>${esc(a.wrap.exe_path || a.wrap.package || 'path not set')}</small></div>
+          <div class="mt"><b>${esc(a.name)} ${statusTag(a.wrap.status)}</b><small>${a.wrap.install_mode === 'android' ? 'Android · ' + esc(a.wrap.android_package || a.wrap.apk_package || a.wrap.package) : esc(a.wrap.exe_path || a.wrap.package || 'path not set')}</small></div>
           <button class="ib" data-do="wtest" title="Launch on the TV"><span class="ms">play_arrow</span></button>
-          ${a.wrap.status === 'pending_install' ? '<button class="ib" data-do="winstall" title="Run the installer"><span class="ms">install_desktop</span></button>' : ''}
+          ${a.wrap.status === 'pending_install' ? `<button class="ib" data-do="winstall" title="${a.wrap.install_mode === 'android' ? 'Install on the Android emulator' : 'Run the installer'}"><span class="ms">install_desktop</span></button>` : ''}
           <button class="ib" data-do="wlog" title="Install log"><span class="ms">receipt_long</span></button>
           <a class="ib" href="#apps" title="Edit in Apps"><span class="ms">edit</span></a>
           <div class="log" id="log-${esc(a.id)}" hidden style="width:100%"></div></div>`).join('') : '<p class="muted" style="font-size:13px">Nothing wrapped yet.</p>'}
+        <div id="andro" style="margin-top:12px">${androidBox()}</div>
         <details style="margin-top:12px"><summary>How the wrapper works</summary><p class="muted" style="font-size:13px;line-height:1.55">
           <b>Portable</b> programs and zips run straight from the media PC. <b>Installers</b> run silently (MSI with /qn, EXE with the switch you give, /S by default), then the wrapper finds the installed program.
           When the app starts, the wrapper strips the window's title bar and borders, stretches it over the TV, keeps it on top, and closes dialog boxes that belong to it.
           The remote's arrows, OK, Back and text go straight to the app; Back or Home closes it and returns to the dashboard.</p></details>
       </div></div>`;
   };
+  let ANDRO = null;
+  function androidBox() {
+    const A = ANDRO;
+    if (!A) return '<p class="muted" style="font-size:13px">Checking for an Android emulator…</p>';
+    if (!A.runtimes.length) return `<div class="note warn"><span class="ms">android</span><div><b>No Android emulator on the media PC.</b> Windows can't run .apk files by itself (Microsoft retired its Android subsystem in March 2025). Install one of: Android Studio's emulator (free, best for Android TV images), BlueStacks 5 or LDPlayer 9 (best for ARM-only phone apps), or MEmu. Then reopen this page.</div></div>`;
+    const rt = A.runtimes.find(r => r.id === A.selected) || A.runtimes[0];
+    return `<h4><span class="dot"></span>Android apps</h4>
+      <label class="f">Emulator</label><select id="aRt">${A.runtimes.map(r => `<option value="${esc(r.id)}" ${r.id === A.selected ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+      ${rt.avds ? `<label class="f">Virtual device</label><select id="aAvd">${rt.avds.map(v => `<option ${v === A.avd ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
+      <p class="muted" style="font-size:12px;line-height:1.5">Emulator: <b>${esc(A.boot.state)}</b>${A.boot.error ? ' · ' + esc(A.boot.error) : ''}${A.launch_error ? ' · last launch: ' + esc(A.launch_error) : ''}.
+      .apk files install with adb. The app opens in the emulator, which is made borderless and full screen; the remote's arrows, OK, Back and text go to Android, and Home returns to the dashboard (the emulator keeps running in the background so the next app opens quickly).
+      Limits: apps that need Google Play services or Widevine DRM (Netflix, Disney+, Prime Video…) usually refuse to play in an emulator, so keep using those tiles' web versions. ARM-only apps need an emulator with ARM translation (BlueStacks, LDPlayer, or an Android 11+ image). For a remote-friendly layout, use an Android TV virtual device.</p>`;
+  }
   const statusTag = s => ({ ready: '<span class="tag">ready</span>', installing: '<span class="tag warn">installing</span>', pending_install: '<span class="tag warn">install pending</span>', install_failed: '<span class="tag bad">install failed</span>' }[s] || '');
   function wrapForm(d) {
     const zip = d.kind === 'zip';
     return `<div class="note"><span class="ms">${d.existing ? 'folder_open' : 'check_circle'}</span><div>${d.existing ? 'Wrapping a program that is already installed on the media PC.' : `<b>${esc(d.file)}</b> uploaded (${(d.size / 1048576).toFixed(1)} MB).`}</div></div>
+      ${d.kind === 'apk' ? `<div class="note"><span class="ms">android</span><div>Android app${d.android && d.android.package ? ` <b>${esc(d.android.package)}</b>` : ''}${d.android && d.android.tv ? ' (made for Android TV)' : ''}${d.android && d.android.native && d.android.native.length ? ` · built for ${esc(d.android.native.join(', '))}` : ''}. It's installed on the Android emulator${S.settings.launch_mode === 'live' ? ' as soon as you create it' : ' when Live mode is on'}.</div></div>` : ''}
       <div class="form">
         <div class="full"><label class="f">App name on the TV</label><input id="wName" value="${esc(d.name || '')}" placeholder="My Media Server"></div>
-        ${d.existing ? '' : `<div class="full"><label class="f">What is this file?</label><div class="seg" id="wMode">
+        ${d.existing || d.kind === 'apk' ? '' : `<div class="full"><label class="f">What is this file?</label><div class="seg" id="wMode">
           <button data-m="portable" class="${d.mode === 'portable' ? 'on' : ''}">Portable program</button>
           <button data-m="installer" class="${d.mode === 'installer' ? 'on' : ''}">Installer</button></div></div>`}
         ${zip && d.mode === 'portable' ? `<div class="full"><label class="f">Program inside the zip</label><select id="wEntry">${(d.candidates || []).map(c => `<option>${esc(c)}</option>`).join('') || '<option value="">(no .exe found)</option>'}</select></div>` : ''}
         ${d.mode === 'installer' && !d.existing ? `<div><label class="f">Silent install switch</label><input id="wSilent" placeholder="/S  (or /VERYSILENT, /quiet)"><small class="muted" style="font-size:11px">MSI files don't need one.</small></div>
           <div><label class="f">Installed program path (optional)</label><input id="wExe" placeholder="Found after install if blank"></div>` : ''}
         ${d.existing ? `<div class="full"><label class="f">Program path on the media PC</label><input id="wExe" placeholder="C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"></div>` : ''}
-        <div><label class="f">Launch options</label><input id="wArgs" placeholder="--fullscreen"></div>
-        <div><label class="f">Main window title contains</label><input id="wTitle" placeholder="Leave blank to pick the largest window"></div>
+        ${d.kind === 'apk' ? '' : `<div><label class="f">Launch options</label><input id="wArgs" placeholder="--fullscreen"></div>
+        <div><label class="f">Main window title contains</label><input id="wTitle" placeholder="Leave blank to pick the largest window"></div>`}
         <div><label class="f">Tile color</label><input id="wColor" type="color" value="#2bb59a" style="height:42px;padding:3px"></div>
         <div><label class="f">Tile icon</label><select id="wIcon">${ICONS.map(i => `<option>${i}</option>`).join('')}</select></div>
       </div>
@@ -245,6 +260,13 @@
       drop.ondragleave = () => drop.classList.remove('over');
       drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); e.dataTransfer.files[0] && up(e.dataTransfer.files[0]); };
     }
+    api('/api/android').then(r => { ANDRO = r; const el = $('#andro'); if (el && page === 'wrapper') el.innerHTML = androidBox(); }).catch(() => {});
+    const andro = $('#andro');
+    if (andro) andro.onchange = async e => {
+      if (e.target.id === 'aRt') await saveSettings({ android: { runtime: e.target.value, avd: '' } });
+      if (e.target.id === 'aAvd') await saveSettings({ android: { runtime: ($('#aRt') || {}).value || '', avd: e.target.value } });
+      await reload();
+    };
     const seg = $('#wMode');
     if (seg) seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; wrapDraft.mode = b.dataset.m; wrapDraft.name = $('#wName').value; render(); };
     $$('[data-w]').forEach(t => t.onclick = () => t.classList.toggle('on'));
@@ -256,7 +278,7 @@
       else if (d === 'wcreate') {
         const body = { name: $('#wName').value.trim(), file: wrapDraft.file || '', install_mode: wrapDraft.mode,
           exe_path: ($('#wExe') || {}).value || '', zip_entry: ($('#wEntry') || {}).value || '', silent_args: ($('#wSilent') || {}).value || '',
-          args: $('#wArgs').value, title_match: $('#wTitle').value, color: $('#wColor').value, icon: $('#wIcon').value };
+          args: ($('#wArgs') || {}).value || '', title_match: ($('#wTitle') || {}).value || '', color: $('#wColor').value, icon: $('#wIcon').value };
         $$('[data-w]').forEach(t => body[t.dataset.w] = t.classList.contains('on'));
         if (!body.name) return toast('Give the app a name');
         if (wrapDraft.existing && !body.exe_path) return toast('Enter the program path');
@@ -283,7 +305,7 @@
     x.onload = () => {
       let r; try { r = JSON.parse(x.responseText); } catch { r = { ok: false, error: 'Upload failed' }; }
       if (!r.ok) { bar.hidden = true; return toast(r.error); }
-      wrapDraft = { ...r, mode: r.suggest, name: file.name.replace(/\.(exe|msi|zip|msix|appx|bat|cmd|lnk)$/i, '').replace(/[-_.]?(setup|installer|install|x64|win64|win|portable)\b/ig, '').replace(/[-_]+/g, ' ').trim() };
+      wrapDraft = { ...r, mode: r.suggest, name: (r.android && r.android.label) || file.name.replace(/\.(exe|msi|zip|msix|appx|bat|cmd|lnk|apk)$/i, '').replace(/[-_.]?(setup|installer|install|x64|win64|win|portable)\b/ig, '').replace(/[-_]+/g, ' ').trim() };
       render();
     };
     x.onerror = () => { bar.hidden = true; toast('Upload failed'); };
@@ -297,7 +319,7 @@
     const list = (CAT || []).filter(c => (storeCat === 'All' || c.category === storeCat) && c.name.toLowerCase().includes(storeQ.toLowerCase()));
     return `<h1 class="ttl">Google <em class="s">Play</em></h1>
       <p class="ttls">Add apps to the Media Dashboard. They're also on the TV under Apps &gt; Add from Google Play.</p>
-      <div class="note"><span class="ms">info</span><div>Windows 10/11 can't run the Play Store itself (Microsoft retired its Android subsystem), so each app here opens its <b>web version</b> full screen in the kiosk browser. Apps marked Android need an Android runtime on the media PC, which isn't included yet.</div></div>
+      <div class="note"><span class="ms">info</span><div>Windows 10/11 can't run the Play Store itself (Microsoft retired its Android subsystem), so each app here opens its <b>web version</b> full screen in the kiosk browser. Apps marked Android need an Android emulator on the media PC: upload their .apk on the App Wrapper page.</div></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px"><input id="sq" placeholder="Search apps" value="${esc(storeQ)}" style="max-width:280px">
         ${cats.map(c => `<button class="fch${c === storeCat ? ' on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
       <div class="store">${!CAT ? '<div class="muted">Loading…</div>' : list.map(it => `<div class="c sto">${tileHTML({ name: it.name, brand: 'custom', color: it.color, icon: it.icon, type: it.android_only ? 'android' : 'stream' })}

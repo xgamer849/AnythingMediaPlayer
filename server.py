@@ -27,6 +27,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+import android
 import cams
 import feeds
 import ha
@@ -70,6 +71,7 @@ DEFAULT_STATE = {
         "launch_mode": "simulate",  # simulate | live
         "browser_path": "",
         "clock_24h": False,
+        "android": {"runtime": "", "avd": ""},
         "idle_home_seconds": 0,
         "units": "fahrenheit",
         "location": {"name": "", "lat": None, "lon": None},
@@ -263,6 +265,9 @@ def run_command(cmd: dict, source="remote"):
 
     if action == "launch":
         return launch_app(value)
+    if action == "back" and STATUS.get("app") and live and launcher._running.get("android"):
+        launcher.nav_key("back")  # Back moves around inside the Android app; Home leaves it
+        return result
     if action in ("home", "back") and STATUS.get("app"):
         close_app()  # leaving the running app is the whole effect of this key press
         return result
@@ -321,7 +326,7 @@ def close_app():
 # App wrapper (uploads + install)
 # --------------------------------------------------------------------------
 
-PKG_EXT = {".exe", ".msi", ".zip", ".msix", ".appx", ".bat", ".cmd", ".lnk"}
+PKG_EXT = {".exe", ".msi", ".zip", ".msix", ".appx", ".bat", ".cmd", ".lnk", ".apk"}
 
 
 def inspect_package(path):
@@ -336,6 +341,9 @@ def inspect_package(path):
         info["suggest"] = "portable"
     elif ext == ".msi":
         info["suggest"] = "installer"
+    elif ext == ".apk":
+        info["suggest"] = "android"
+        info["android"] = android.apk_info(path)
     elif ext == ".exe":
         low = path.lower()
         info["suggest"] = "installer" if any(w in low for w in ("setup", "install", "installer")) else "portable"
@@ -352,7 +360,9 @@ def wrap_log(app, line):
 def create_wrapped(body):
     name = (body.get("name") or "").strip() or "My App"
     pkg = os.path.basename(body.get("file") or "")
-    mode = body.get("install_mode", "portable")  # portable | installer | existing
+    mode = body.get("install_mode", "portable")  # portable | installer | existing | android
+    if pkg.lower().endswith(".apk"):
+        mode = "android"
     with _lock:
         app_id = slug(name)
         app = {
@@ -379,6 +389,7 @@ def create_wrapped(body):
                 "hide_cursor": bool(body.get("hide_cursor", False)),
                 "status": "ready",
                 "log": [],
+                "android_package": "",
             },
         }
         STATE["apps"].append(app)
@@ -416,8 +427,39 @@ def prepare_wrapped(app):
         else:
             w["status"] = "pending_install"
             wrap_log(app, "Installer saved. It runs silently when Live mode is on (System page), then set the installed program path.")
+    elif w["install_mode"] == "android":
+        info = android.apk_info(pkg_path) if os.path.exists(pkg_path) else {}
+        if info.get("package"):
+            w["apk_package"] = info["package"]
+            wrap_log(app, f"Android package {info['package']}" + (f" ({', '.join(info['native'])})" if info.get("native") else "") +
+                     (" · made for Android TV" if info.get("tv") else ""))
+        if live:
+            w["status"] = "installing"
+            wrap_log(app, "Starting the Android emulator and installing (the first start can take a few minutes)...")
+            threading.Thread(target=_android_install_thread, args=(app, pkg_path), daemon=True).start()
+        else:
+            w["status"] = "pending_install"
+            wrap_log(app, "APK saved. It's installed on the Android emulator when Live mode is on (System page): press Install.")
     elif w["install_mode"] == "existing":
         wrap_log(app, f"Using an already-installed program: {w['exe_path'] or '(path not set yet)'}")
+
+
+def _android_install_thread(app, pkg_path):
+    def log(line):
+        with _lock:
+            wrap_log(app, line)
+        bump()
+    try:
+        pkg = android.install(STATE["settings"], pkg_path, log) or app["wrap"].get("apk_package")
+        with _lock:
+            app["wrap"]["android_package"] = pkg or app["wrap"].get("apk_package", "")
+            app["wrap"]["status"] = "ready"
+            wrap_log(app, f"Installed {app['wrap']['android_package']}. It opens full screen in the emulator.")
+    except Exception as e:  # noqa: BLE001
+        with _lock:
+            app["wrap"]["status"] = "install_failed"
+            wrap_log(app, f"Android install failed: {e}")
+    bump()
 
 
 def _install_thread(app, pkg_path):
@@ -771,6 +813,10 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 app = find_app(p.split("/")[3])
                 return self.send_json({"ok": bool(app), "log": (app or {}).get("wrap", {}).get("log", [])})
+            if p == "/api/android":
+                st = android.status(STATE["settings"])
+                st["launch_error"] = launcher._running.get("error")
+                return self.send_json({"ok": True, **st})
             if p == "/api/newsx":
                 return self.send_json(feeds.newsx(STATE["settings"]))
             if p == "/api/reader":
@@ -854,7 +900,7 @@ class Handler(BaseHTTPRequestHandler):
         name = os.path.basename(parse_qs(u.query).get("name", ["package.bin"])[0])
         name = re.sub(r"[^A-Za-z0-9._ -]", "_", name)[:120]
         if os.path.splitext(name)[1].lower() not in PKG_EXT:
-            return self.send_json({"ok": False, "error": "Upload an .exe, .msi, .zip, .msix, .appx, .bat, .cmd or .lnk file."}, 400)
+            return self.send_json({"ok": False, "error": "Upload an .exe, .msi, .zip, .msix, .appx, .bat, .cmd, .lnk or .apk file."}, 400)
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0 or n > 8 * 1024**3:
             return self.send_json({"ok": False, "error": "File is empty or larger than 8 GB."}, 400)

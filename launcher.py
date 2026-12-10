@@ -62,6 +62,25 @@ def launch(app, settings, root):
         proc = subprocess.Popen(cmd)
         _track(proc, app, {"borderless": False, "suppress_dialogs": False, "topmost": False})
         return f"Opened {app['name']} in {os.path.basename(exe)} kiosk mode."
+    if app["type"] == "android" or (app["type"] == "wrapped" and app["wrap"].get("install_mode") == "android"):
+        import android
+        pkg = (app.get("wrap") or {}).get("android_package") or app.get("package")
+        if not pkg:
+            raise RuntimeError("This Android app isn't installed on the emulator yet (App Wrapper page).")
+        w = dict(app.get("wrap") or {}, suppress_dialogs=False)
+        _running.update(proc=None, app=app, stop=threading.Event(), android=pkg, settings=settings, error=None)
+
+        def go():
+            try:
+                rt = android.launch(settings, pkg)
+                proc = _EmuProc(rt)
+                if proc.pid and _running.get("android") == pkg:
+                    _track(proc, app, w)
+                    _running.update(android=pkg, settings=settings)
+            except Exception as e:  # noqa: BLE001
+                _running["error"] = str(e)
+        threading.Thread(target=go, daemon=True).start()
+        return f"Opening {app['name']} in the Android emulator (the first start can take a minute)."
     if app["type"] == "wrapped":
         w = app["wrap"]
         exe = w.get("exe_path", "")
@@ -72,8 +91,6 @@ def launch(app, settings, root):
         proc = subprocess.Popen(cmd, cwd=os.path.dirname(exe))
         _track(proc, app, w)
         return f"Started {app['name']} full screen."
-    if app["type"] == "android":
-        raise RuntimeError("Android-only apps need an Android runtime on the media PC (not included yet).")
     raise RuntimeError(f"Can't launch type {app['type']}")
 
 
@@ -87,7 +104,30 @@ def play_in_vlc(src, vlc):
     _track(proc, {"id": "vlc", "name": "VLC"}, {"borderless": False, "suppress_dialogs": True, "topmost": False})
 
 
+class _EmuProc:
+    """Stands in for a Popen so the window watcher can follow an emulator we didn't start ourselves."""
+    EXES = {"sdk": ("qemu-system-x86_64.exe", "qemu-system-aarch64.exe", "emulator.exe"), "bluestacks": ("HD-Player.exe",),
+            "ldplayer": ("dnplayer.exe",), "memu": ("MEmu.exe",)}
+
+    def __init__(self, rt):
+        self.pid = _pid_by_exe(self.EXES.get(rt["id"], ())) if LIVE_CAPABLE else 0
+
+    def poll(self):
+        return None
+
+
 def close_running():
+    if _running.get("android"):
+        import android  # leave the emulator running (it's slow to boot): stop the app and tuck the window away
+        android.stop(_running.get("settings") or {}, _running["android"])
+        if _running.get("stop"):
+            _running["stop"].set()
+        p = _running.get("proc")
+        if LIVE_CAPABLE and p and p.pid:
+            for x in _windows(_pids(p.pid)):
+                user32.ShowWindow(x["hwnd"], 6)  # SW_MINIMIZE
+        _running.update(proc=None, app=None, stop=None, android=None, settings=None)
+        return
     p = _running.get("proc")
     if _running.get("stop"):
         _running["stop"].set()
@@ -187,6 +227,23 @@ if LIVE_CAPABLE:
                     changed = True
         return found
 
+    def _pid_by_exe(names):
+        want = {n.lower() for n in names}
+        snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)
+        if snap in (0, -1):
+            return 0
+        try:
+            pe = PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            ok = kernel32.Process32FirstW(snap, ctypes.byref(pe))
+            while ok:
+                if pe.szExeFile.lower() in want:
+                    return pe.th32ProcessID
+                ok = kernel32.Process32NextW(snap, ctypes.byref(pe))
+        finally:
+            kernel32.CloseHandle(snap)
+        return 0
+
     def _windows(pids):
         res = []
 
@@ -278,20 +335,32 @@ if LIVE_CAPABLE:
         _send(vk, flags=KEYUP)
 
     def nav_key(action):
+        if _running.get("android"):
+            import android
+            return android.key(_running.get("settings") or {}, action)
         if (_running.get("app") or {}).get("id") == "vlc" and action == "ok":
             return _tap(0x20)  # space = pause in VLC
         if action in VK:
             _tap(VK[action])
 
     def media_key(action):
+        if _running.get("android") and action in ("playpause", "next", "prev"):
+            import android
+            return android.key(_running.get("settings") or {}, action)
         if action in VK:
             _tap(VK[action])
 
     def type_text(text):
+        if _running.get("android"):
+            import android
+            return android.text(_running.get("settings") or {}, text)
         for ch in text[:500]:
             _send(0, ord(ch), UNICODE)
             _send(0, ord(ch), UNICODE | KEYUP)
 else:
+    def _pid_by_exe(names):
+        return 0
+
     def _track(proc, app, w):
         _running.update(proc=proc, app=app)
 
