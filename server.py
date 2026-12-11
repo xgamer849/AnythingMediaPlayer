@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 import android
+import appstore
 import cams
 import feeds
 import ha
@@ -98,7 +99,7 @@ DEFAULT_STATE = {
         _app("appletv", "Apple TV", "https://tv.apple.com/", "appletv"),
         _app("hbomax", "HBO Max", "https://play.hbomax.com/", "hbomax"),
         _app("browser", "Browser", "https://search.brave.com/", "browser", kind="browser"),
-        _app("play", "Google Play", "", "play", kind="store"),
+        _app("play", "App Store", "", "play", kind="store"),
     ],
     "home_cards": [
         {"id": "greeting", "hidden": False},
@@ -269,8 +270,8 @@ def run_command(cmd: dict, source="remote"):
 
     if action == "launch":
         return launch_app(value)
-    if action == "back" and STATUS.get("app") and live and launcher._running.get("android"):
-        launcher.nav_key("back")  # Back moves around inside the Android app; Home leaves it
+    if action == "back" and STATUS.get("app") and live and (launcher._running.get("android") or launcher._running.get("native")):
+        launcher.nav_key("back")  # Back moves around inside the Android or Windows app; Home leaves it
         return result
     if action in ("home", "back") and STATUS.get("app"):
         close_app()  # leaving the running app is the whole effect of this key press
@@ -326,6 +327,63 @@ def launch_app(app_id):
     broadcast({"type": "launch", "app": app["id"], "name": app["name"], "mode": mode, "message": msg})
     broadcast({"type": "status", "status": STATUS})
     return {"ok": True, "mode": mode, "message": msg}
+
+
+# --------------------------------------------------------------------------
+# App Store: real Windows apps
+# --------------------------------------------------------------------------
+
+def _native_app(it, aumid):
+    """Turn the dashboard app for this catalog entry into the installed Windows app (or add it)."""
+    n = appstore.native_for(it, aumid)
+    with _lock:
+        a = next((x for x in STATE["apps"] if (x.get("native") or {}).get("catalog") == it["id"]), None) or find_app(it["id"])
+        if a is None:
+            a = {"id": slug(it["name"]) if find_app(it["id"]) else it["id"], "name": it["name"], "brand": it.get("brand") or "custom",
+                 "color": it.get("color", "#2bb59a"), "icon": it.get("icon", "apps"), "hidden": False, "builtin": False, "url": it.get("web", "")}
+            STATE["apps"].append(a)
+        a.update(type="native", native=n, hidden=False)
+    return a
+
+
+def appstore_done(it, aumid, err):
+    if not err:
+        _native_app(it, aumid)
+        bump()
+    broadcast({"type": "appstore", "id": it["id"], "ok": not err, "message": err or f"{it['name']} is installed."})
+
+
+def appstore_sync():
+    """At start-up: built-in apps whose real Windows app is already installed switch to it."""
+    changed = False
+    with _lock:
+        a = find_app("play")
+        if a and a.get("name") == "Google Play":
+            a["name"] = "App Store"
+            changed = True
+    for it in appstore.catalog():
+        if it.get("web"):
+            continue
+        with _lock:
+            a = find_app(it["id"])
+        if not a or a.get("type") not in ("stream", "browser"):
+            continue
+        aumid = appstore.find_installed(it)
+        if aumid:
+            _native_app(it, aumid)
+            changed = True
+    if changed:
+        bump()
+
+
+def appstore_install(body):
+    if STATE["settings"]["launch_mode"] != "live" or not launcher.LIVE_CAPABLE:
+        return {"ok": False, "error": "Installing apps needs Live mode (Configuration > System)."}
+    try:
+        appstore.install(str(body.get("id", "")), appstore_done)
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True}
 
 
 def close_app():
@@ -813,6 +871,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(feeds.news(topic, q))
             if p == "/api/catalog":
                 return self.send_json({"ok": True, "items": load_catalog()})
+            if p == "/api/appstore":
+                return self.send_json({"ok": True, "items": appstore.listing(STATE["apps"]),
+                                       "live": STATE["settings"]["launch_mode"] == "live" and launcher.LIVE_CAPABLE})
             if p == "/api/ha/data":
                 return self.send_json(ha.dashboard_data(STATE["ha"]))
             if p == "/api/ha/entities":
@@ -990,6 +1051,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(ha.call_service(STATE["ha"], body))
         if p == "/api/store/add":
             return self.send_json(store_add(body))
+        if p == "/api/appstore/install":
+            return self.send_json(appstore_install(body))
         if p == "/api/net/vlc":  # open real VLC full screen on the TV (Live mode)
             src = body.get("src", "")
             if not _media_src_ok(src):
@@ -1211,6 +1274,7 @@ def main():
     ap.add_argument("--port", type=int, default=8484)
     args = ap.parse_args()
     load_state()
+    threading.Thread(target=appstore_sync, daemon=True).start()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     srv.daemon_threads = True
     print(f"Anything Media Player {VERSION}")

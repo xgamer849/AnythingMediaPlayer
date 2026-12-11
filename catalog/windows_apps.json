@@ -1,0 +1,15 @@
+[
+  {"id": "netflix", "name": "Netflix", "brand": "netflix", "msstore": "9WZDNCRFJ3TJ", "start": "^Netflix$", "title": "Netflix", "back": "alt_left", "category": "Video"},
+  {"id": "prime", "name": "Prime Video", "brand": "prime", "msstore": "9P6RC76MSMMJ", "start": "^Prime Video", "title": "Prime Video", "back": "alt_left", "category": "Video"},
+  {"id": "plex", "name": "Plex", "brand": "plex", "winget": "Plex.PlexHTPC", "start": "^Plex HTPC$", "title": "Plex HTPC", "back": "esc", "borderless": false, "category": "Video", "note": "Plex HTPC, the TV version of Plex"},
+  {"id": "disney", "name": "Disney+", "brand": "disney", "msstore": "9NXQXXLFST89", "start": "^Disney\\+", "title": "Disney+", "back": "alt_left", "category": "Video"},
+  {"id": "hbomax", "name": "HBO Max", "brand": "hbomax", "msstore": "9NN5NTKVGL4R", "start": "^(HBO )?Max", "title": "Max", "back": "alt_left", "category": "Video"},
+  {"id": "appletv", "name": "Apple TV", "brand": "appletv", "msstore": "9NM4T8B9JQZ1", "start": "^Apple TV$", "title": "Apple TV", "back": "esc", "category": "Video"},
+  {"id": "peacock", "name": "Peacock", "color": "#111111", "icon": "movie", "msstore": "9PL67R4P9PG5", "start": "^Peacock", "title": "Peacock", "back": "alt_left", "category": "Video"},
+  {"id": "fubo", "name": "Fubo", "color": "#fa4616", "icon": "live_tv", "msstore": "9P59XJ69CJ1D", "start": "^Fubo", "title": "Fubo", "back": "alt_left", "category": "Live TV"},
+  {"id": "spotify", "name": "Spotify", "color": "#1db954", "icon": "music_note", "msstore": "9NCBCSZSJRSB", "start": "^Spotify", "title": "Spotify", "back": "esc", "category": "Music"},
+  {"id": "kodi", "name": "Kodi", "color": "#17b2e7", "icon": "video_library", "winget": "XBMCFoundation.Kodi", "start": "^Kodi$", "title": "Kodi", "back": "esc", "borderless": false, "category": "Video"},
+  {"id": "vlc", "name": "VLC", "color": "#ff8800", "icon": "play_circle", "winget": "VideoLAN.VLC", "start": "^VLC media player$", "title": "VLC media player", "back": "esc", "category": "Video", "note": "Also plays RTSP cameras and network files"},
+  {"id": "paramount", "name": "Paramount+", "brand": "paramount", "web": "https://www.paramountplus.com/", "title": "Paramount", "category": "Video"},
+  {"id": "tubi", "name": "Tubi", "brand": "tubi", "web": "https://tubitv.com/", "title": "Tubi", "category": "Video"}
+]

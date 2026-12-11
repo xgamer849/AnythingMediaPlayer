@@ -81,6 +81,19 @@ def launch(app, settings, root):
                 _running["error"] = str(e)
         threading.Thread(target=go, daemon=True).start()
         return f"Opening {app['name']} in the Android emulator (the first start can take a minute)."
+    if app["type"] == "native":
+        n = app.get("native") or {}
+        if n.get("web"):  # a web app in its own full-screen Edge app window (Edge plays DRM video)
+            edge = next((b["path"] for b in find_browsers() if b["name"] == "Edge"), None) or _browser(settings)
+            profile = os.path.join(root, "data", "webapps-profile")
+            subprocess.Popen([edge, f"--app={n['web']}", f"--user-data-dir={profile}", "--start-fullscreen", "--no-first-run",
+                              "--no-default-browser-check", "--disable-features=Translate", "--autoplay-policy=no-user-gesture-required"])
+        elif n.get("aumid"):
+            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + n["aumid"]])
+        else:
+            raise RuntimeError(f"{app['name']} isn't installed yet. Install it from the App Store.")
+        _track_native(app, n)
+        return f"Opened {app['name']}."
     if app["type"] == "wrapped":
         w = app["wrap"]
         exe = w.get("exe_path", "")
@@ -117,6 +130,14 @@ class _EmuProc:
 
 
 def close_running():
+    if _running.get("native"):
+        if _running.get("stop"):
+            _running["stop"].set()
+        if LIVE_CAPABLE:
+            for h in _running.get("hwnds") or []:
+                user32.PostMessageW(h, WM_CLOSE, 0, 0)
+        _running.update(proc=None, app=None, stop=None, native=None, hwnds=None)
+        return
     if _running.get("android"):
         import android  # leave the emulator running (it's slow to boot): stop the app and tuck the window away
         android.stop(_running.get("settings") or {}, _running["android"])
@@ -250,7 +271,7 @@ if LIVE_CAPABLE:
         def cb(hwnd, _):
             pid = wintypes.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            if pid.value in pids and user32.IsWindowVisible(hwnd):
+            if (pids is None or pid.value in pids) and user32.IsWindowVisible(hwnd):
                 buf = ctypes.create_unicode_buffer(256)
                 cls = ctypes.create_unicode_buffer(64)
                 user32.GetWindowTextW(hwnd, buf, 256)
@@ -258,7 +279,7 @@ if LIVE_CAPABLE:
                 rect = wintypes.RECT()
                 user32.GetWindowRect(hwnd, ctypes.byref(rect))
                 area = (rect.right - rect.left) * (rect.bottom - rect.top)
-                res.append({"hwnd": hwnd, "title": buf.value, "cls": cls.value, "area": area,
+                res.append({"hwnd": hwnd, "pid": pid.value, "title": buf.value, "cls": cls.value, "area": area,
                             "owner": user32.GetWindow(hwnd, 4)})
             return True
 
@@ -304,6 +325,43 @@ if LIVE_CAPABLE:
                 break
             stop.wait(1.0)
 
+    POPUPS = ("app installed",)  # Edge's "App installed" bubble when a Store web app first opens
+
+    def _watch_native(n, stop):
+        """Follow the app's window by its title: make it full screen, close Edge's bubbles, remember it for Home."""
+        match = (n.get("title_match") or "").lower()
+        main = None
+        deadline = time.time() + 90
+        while not stop.is_set():
+            wins = [x for x in _windows(None) if "anything media player" not in x["title"].lower()]
+            mine = [x for x in wins if match and match in x["title"].lower() and x["area"] > 300 * 300]
+            if mine:
+                best = max(mine, key=lambda x: x["area"])
+                if best["hwnd"] != main:
+                    main = best["hwnd"]
+                    if n.get("borderless", True):
+                        _fullscreen(main, False)
+                    else:
+                        user32.ShowWindow(main, 3)  # SW_MAXIMIZE (apps with their own full-screen UI)
+                        user32.SetForegroundWindow(main)
+                _running["hwnds"] = list({x["hwnd"] for x in mine} | {main})
+                for x in wins:
+                    if x["pid"] == best["pid"] and x["title"].lower() in POPUPS:
+                        user32.PostMessageW(x["hwnd"], WM_CLOSE, 0, 0)
+            elif main and user32.IsWindow(main):
+                pass  # the title changed (a show's page); keep following the same window
+            elif main and time.time() > deadline:
+                break  # the app was closed on the TV itself
+            elif not main and time.time() > deadline:
+                _running["error"] = "The app's window didn't appear."
+                break
+            stop.wait(1.0)
+
+    def _track_native(app, n):
+        stop = threading.Event()
+        _running.update(proc=None, app=app, stop=stop, native=n, hwnds=[], error=None)
+        threading.Thread(target=_watch_native, args=(n, stop), daemon=True).start()
+
     def _track(proc, app, w):
         stop = threading.Event()
         _running.update(proc=proc, app=app, stop=stop)
@@ -338,6 +396,12 @@ if LIVE_CAPABLE:
         if _running.get("android"):
             import android
             return android.key(_running.get("settings") or {}, action)
+        if _running.get("native") and action == "back":
+            if (_running["native"].get("back") or "alt_left") == "alt_left":
+                _send(0x12)
+                _tap(0x25)
+                return _send(0x12, flags=KEYUP)  # Alt+Left = the web app's own Back
+            return _tap(0x1B)
         if (_running.get("app") or {}).get("id") == "vlc" and action == "ok":
             return _tap(0x20)  # space = pause in VLC
         if action in VK:
@@ -360,6 +424,9 @@ if LIVE_CAPABLE:
 else:
     def _pid_by_exe(names):
         return 0
+
+    def _track_native(app, n):
+        _running.update(proc=None, app=app, native=n)
 
     def _track(proc, app, w):
         _running.update(proc=proc, app=app)

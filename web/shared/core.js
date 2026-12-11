@@ -104,7 +104,7 @@ const AMP = (() => {
       netflix: 'NETFLIX', prime: 'prime <b>video</b>', plex: 'ple<i>x</i>', disney: 'Disney+',
       paramount: 'Paramount+', tubi: 'tubi', appletv: '<span class="ms f" style="font-size:1em;vertical-align:-.1em">tv</span> Apple TV',
       hbomax: 'HBO Max', browser: '<span class="ms" style="font-size:1.2em">travel_explore</span><br><span style="font-size:.7em">Browser</span>',
-      play: '<span class="tri"></span>Google Play',
+      play: '<span class="ms" style="font-size:1.3em">storefront</span><br><span style="font-size:.7em">App Store</span>',
     };
     if (b === 'appletv') marks.appletv = 'Apple TV';
     const wm = marks[b] || `<span class="ms">${esc(a.icon || 'apps')}</span><span>${esc(a.name)}</span>`;

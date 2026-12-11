@@ -65,7 +65,7 @@
     const seen = new Set();
     return p.filter(x => !off.has(x.id) && !seen.has(x.id) && seen.add(x.id));
   }
-  const TITLES = { home: 'Home', apps: 'Apps', weather: 'Weather', news: 'News', cameras: 'Cameras', lights: 'Lights', climate: 'Climate', music: 'Music', files: 'Files', store: 'Google Play' };
+  const TITLES = { home: 'Home', apps: 'Apps', weather: 'Weather', news: 'News', cameras: 'Cameras', lights: 'Lights', climate: 'Climate', music: 'Music', files: 'Files', store: 'App Store' };
 
   function renderRail() {
     const r = $('#rail');
@@ -235,7 +235,7 @@
       const vis = S.apps.filter(a => !a.hidden), hid = S.apps.filter(a => a.hidden);
       return `<h1 class="ttl">Your <em class="s">apps</em></h1>
         <div class="appsgrid">${vis.map(a => appTile(a, 'apps')).join('')}
-        <div class="tilew" tabindex="0" data-f data-k="apps-add" data-act="page:store"><div class="addtile"><div><span class="ms">add_circle</span>Add from Google Play</div></div><div class="nm">Add apps</div></div></div>
+        <div class="tilew" tabindex="0" data-f data-k="apps-add" data-act="page:store"><div class="addtile"><div><span class="ms">add_circle</span>Add from the App Store</div></div><div class="nm">Add apps</div></div></div>
         ${hid.length ? `<div class="sect"><span class="ms">visibility_off</span>Hidden apps · press OK to show again</div>
         <div class="appsgrid">${hid.map(a => `<div class="tilew" tabindex="0" data-f data-k="hid-${esc(a.id)}" data-act="unhide:app:${esc(a.id)}">${tileHTML(a)}<div class="nm">${esc(a.name)}</div></div>`).join('')}</div>` : ''}`;
     },
@@ -294,15 +294,28 @@
     store() {
       const have = new Set(S.apps.filter(a => a.store_id && !a.hidden).map(a => a.store_id));
       const items = STORE || [];
-      return `<h1 class="ttl">Google <em class="s">Play</em></h1>
-        <div class="banner"><span class="ms">info</span>Windows can't run the Play Store itself, so these apps open their web versions full screen. Android-only apps need an Android runtime on the media PC.</div>
+      const W = WSTORE || { items: [] };
+      const wlabel = it => it.state === 'installing' ? `<span class="ms">downloading</span>Installing…`
+        : it.installed ? `<span class="ms">play_circle</span>Installed · Open`
+        : it.state === 'error' ? `<span class="ms">error</span>Try again`
+        : `<span class="ms">download</span>${it.kind === 'web' ? 'Add as a web app' : 'Install'}`;
+      return `<h1 class="ttl">App <em class="s">Store</em></h1>
+        ${W.live ? '' : '<div class="banner"><span class="ms">info</span>Installing needs Live mode (Configuration > System).</div>'}
+        <div class="sect">Windows apps</div>
+        <div class="store">${W.items.map(it => `<div class="c sto${it.installed ? ' have' : ''}" tabindex="0" data-f data-k="ws-${esc(it.id)}" data-act="wsinstall:${esc(it.id)}">
+          ${tileHTML({ name: it.name, brand: it.brand || 'custom', color: it.color, icon: it.icon, type: 'native' })}
+          <div class="row"><b>${esc(it.name)}</b><small>${esc(it.category || '')}</small></div>
+          <div class="add" title="${esc(it.message || it.note || '')}">${wlabel(it)}</div></div>`).join('')}</div>
+        <div class="sect">Web and Android apps</div>
+        <div class="banner"><span class="ms">info</span>These open their web versions full screen. Android-only apps open in the Android emulator on the media PC.</div>
         <div class="store">${items.map(it => `<div class="c sto${have.has(it.id) ? ' have' : ''}" tabindex="0" data-f data-k="sto-${esc(it.id)}" data-act="storeadd:${esc(it.id)}">
           ${tileHTML({ name: it.name, brand: 'custom', color: it.color, icon: it.icon, type: it.android_only ? 'android' : 'stream' })}
           <div class="row"><b>${esc(it.name)}</b><small>${esc(it.category || '')}</small></div>
           <div class="add"><span class="ms">${have.has(it.id) ? 'check_circle' : 'add_circle'}</span>${have.has(it.id) ? 'On your dashboard' : it.needs_url ? 'Add (set its server URL in Configuration)' : 'Add to dashboard'}</div></div>`).join('')}</div>`;
     },
   };
-  let STORE = null;
+  let STORE = null, WSTORE = null;
+  const loadWStore = () => api('/api/appstore').then(r => { WSTORE = r; if (page === 'store' && !anyOverlay()) render(false); });
 
   /* hooks for the page modules (weather, news, files) loaded after this file */
   const M = window.AMPM = {
@@ -357,6 +370,7 @@
 
   function go(p) {
     if (p === 'store' && !STORE) api('/api/catalog').then(r => { STORE = r.items || []; if (page === 'store') render(false); });
+    if (p === 'store') loadWStore();
     if (p === 'news' && !NEWS[newsTopic]) loadNews(newsTopic).then(() => page === 'news' && render());
     page = p;
     closeOverlays();
@@ -446,6 +460,15 @@
         return;
       }
       case 'unhide': return setHidden(x, y, false);
+      case 'wsinstall': {
+        const it = (WSTORE && WSTORE.items || []).find(i => i.id === x);
+        if (!it || it.state === 'installing') return;
+        if (it.installed && it.app_id) return launch(it.app_id);
+        const r = await api('/api/appstore/install', { id: x });
+        if (!r.ok) return toast(r.error || 'Couldn\'t install it');
+        toast(`Installing ${it.name}…`);
+        return loadWStore();
+      }
       case 'storeadd': {
         const r = await api('/api/store/add', { id: x });
         if (r.ok) toast(`${r.app.name} added to your apps`); else toast(r.error || 'Couldn\'t add it');
@@ -472,7 +495,7 @@
     $('#lTile').innerHTML = tileHTML(a);
     $('#lName').textContent = a.name;
     const what = a.type === 'wrapped' ? 'runs the wrapped program borderless and full screen, with dialog boxes closed automatically'
-      : a.type === 'android' ? 'needs an Android runtime on the media PC' : `opens ${a.url || 'it'} in the kiosk browser, full screen`;
+      : a.type === 'android' ? 'needs an Android runtime on the media PC' : a.type === 'native' ? 'opens the Windows app full screen' : `opens ${a.url || 'it'} in the kiosk browser, full screen`;
     $('#lMsg').innerHTML = mode === 'live' ? esc(msg || 'Running') : `Preview mode: in Live mode this ${esc(what)}.`;
     $('#launch').hidden = false;
   }
@@ -815,6 +838,11 @@
     if (m.type === 'devices') {
       remotes = m.devices.filter(d => d.role !== 'media').length;
       $('#remPill span:last-child').textContent = remotes ? `${remotes} connected` : 'No remotes';
+      return;
+    }
+    if (m.type === 'appstore') {
+      toast(m.message);
+      if (page === 'store') loadWStore();
       return;
     }
     if (m.type === 'state' || (m.type === 'hello' && S && m.version !== S.version)) {
