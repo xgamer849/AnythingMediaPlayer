@@ -105,6 +105,55 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .w .wrap{padding-bottom:20px}
 .w .padw{width:min(200px,60vw)}
 .w .pad .ms{font-size:30px}
+/* ---- fit to the phone: no page scrolling, the main card takes all the room that is left ---- */
+html{height:100%}
+body:not(.w){height:100%;overflow:hidden}
+body:not(.w) .wrap{height:100vh;height:100dvh;min-height:0;box-sizing:border-box;gap:clamp(8px,1.6vh,14px);padding-top:calc(clamp(8px,1.6vh,14px) + env(safe-area-inset-top));padding-bottom:calc(clamp(78px,11vh,96px) + env(safe-area-inset-bottom))}
+.hd>div:nth-child(2){min-width:0;flex:1}
+.hd b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd .pf{max-width:42vw}.hd .pf span:last-child{overflow:hidden;text-overflow:ellipsis}
+body:not(.w) .now{flex:none;padding:clamp(8px,1.3vh,12px) 14px!important}
+body:not(.w) .mainc{flex:1;min-height:0;display:flex;flex-direction:column;padding:clamp(12px,2vh,18px)!important}
+body:not(.w) .view{flex:1;min-height:0;display:flex;flex-direction:column;gap:clamp(8px,1.4vh,12px)}
+.vt{margin:0;flex:none}
+/* remote: the dial takes the room left after the two key rows */
+body:not(.w) .view[data-v=remote]{container-type:size;justify-content:center}
+body:not(.w) .view[data-v=remote] .padw{width:min(380px,calc(100cqw - 20px),calc(100cqh - 2*48px - 64px));margin:10px auto 18px;flex:none}
+body:not(.w) .view[data-v=remote] .pad .hint{bottom:-20px}
+body:not(.w) .view[data-v=remote] .keys{margin-top:0!important;flex:1 1 0;min-height:44px;max-height:110px}
+body:not(.w) .view[data-v=remote] .k{height:100%}
+body:not(.w) .view[data-v=remote] .padw.cm{width:100%;flex:1;min-height:0;margin:0}
+body:not(.w) .view[data-v=remote] .padw.cm .pad{width:100%;height:100%;aspect-ratio:auto}
+body:not(.w) .view[data-v=remote] .pad .ms{font-size:clamp(30px,11cqw,44px)}
+/* preview: the TV picture, then a d-pad sized to the room that is left */
+body:not(.w) .view[data-v=preview]{container-type:size}
+.pvw{flex:none}
+.pvh{margin:0;flex:none;font-size:12px}
+.pvd{flex:1;min-height:0;display:flex;justify-content:center;align-items:center}
+.pvdi{height:100%;max-height:300px;aspect-ratio:1;max-width:100%;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);gap:8px}
+.pvdi .k{height:auto;border-radius:22px}.pvdi .u{grid-area:1/2}.pvdi .l{grid-area:2/1}.pvdi .o{grid-area:2/2;background:var(--a2);color:#fff;border:0;font-size:16px}.pvdi .r{grid-area:2/3}.pvdi .d{grid-area:3/2}
+.pvdi .ms{font-size:clamp(24px,5cqh,36px)}
+.pvk{margin:0;flex:none;display:flex!important;gap:8px}.pvk .k{flex:1}
+.pvk .pvok{display:none;background:var(--a2);color:#fff;border:0}
+@container (max-height: 380px){.pvd{display:none}.pvk .pvok{display:flex}.pvh{display:none}}
+@container (max-height: 440px){.pvh{display:none}}
+/* shortcuts fill the card */
+body:not(.w) .view[data-v=shortcuts] .sc{flex:1;min-height:0;grid-auto-rows:minmax(64px,1fr);overflow:auto}
+body:not(.w) .view[data-v=shortcuts] .s{height:auto;min-height:64px}
+body:not(.w) .view[data-v=shortcuts] .s .ms{font-size:clamp(24px,4vh,36px)}
+.sc .empty{grid-column:1/-1;align-self:center;text-align:center}
+/* keyboard: a big text area */
+body:not(.w) .view[data-v=keyboard] .kb{flex:1;min-height:0;flex-direction:column}
+.kb textarea{flex:1;min-height:90px;resize:none;border-radius:18px;border:1px solid var(--line);background:var(--card2);color:var(--tx);font:16px Inter;padding:14px}
+.kb .btn{height:52px;justify-content:center;gap:8px}
+/* profiles fill the card */
+body:not(.w) .view[data-v=profiles] #profs{flex:1;min-height:0;display:flex;flex-direction:column}
+body:not(.w) .profs{flex:1;grid-auto-rows:minmax(90px,1fr);align-content:stretch;overflow:auto}
+body:not(.w) .prb{align-content:center}
+body:not(.w) .prb .pfp{font-size:clamp(22px,4.5vh,38px)}
+.prb.add{background:transparent;border:2px dashed var(--line);color:var(--tx2);text-decoration:none}.prb.add .ms{font-size:clamp(26px,4.5vh,38px);color:var(--a2)}
+.pinbox{flex:1;display:flex;flex-direction:column;justify-content:center}
+.pinpad{flex:1;max-height:340px;width:100%;grid-auto-rows:1fr}.pinpad button{height:auto}
 </style>
 </head>
 <body class="amp dark" data-theme="mint">
@@ -149,10 +198,17 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
       <div class="vt">Tap to select on the TV</div>
       <div class="pvw" id="pvw"></div>
       <div class="pvh">Tap anything to move the TV's selection there. Tap it again, or OK, to open it on the TV. <span class="ms" style="font-size:14px;vertical-align:-2px">more_horiz</span> opens Move / Hide for the selected item.</div>
+      <div class="pvd"><div class="pvdi">
+        <button class="k u" data-a="up"><span class="ms">keyboard_arrow_up</span></button>
+        <button class="k l" data-a="left"><span class="ms">keyboard_arrow_left</span></button>
+        <button class="k o" data-a="ok" data-hold="ok_hold">OK</button>
+        <button class="k r" data-a="right"><span class="ms">keyboard_arrow_right</span></button>
+        <button class="k d" data-a="down"><span class="ms">keyboard_arrow_down</span></button>
+      </div></div>
       <div class="pvk">
         <button class="k" data-a="back"><span class="ms">arrow_back</span></button>
         <button class="k" data-a="home"><span class="ms">home</span></button>
-        <button class="k" data-a="ok" data-hold="ok_hold" style="background:var(--a2);color:#fff;border:0">OK</button>
+        <button class="k pvok" data-a="ok" data-hold="ok_hold">OK</button>
         <button class="k" data-a="ok_hold" title="Options: Move / Hide the selected item"><span class="ms">more_horiz</span></button>
         <button class="k" data-a="vol_down" data-repeat><span class="ms">volume_down</span></button>
         <button class="k" data-a="vol_up" data-repeat><span class="ms">volume_up</span></button>
@@ -166,7 +222,7 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 
     <div class="view" data-v="keyboard" hidden>
       <div class="vt">Keyboard</div>
-      <form class="kb" id="kb"><input id="kbi" placeholder="Type to send text to the TV" autocomplete="off"><button class="btn" type="submit"><span class="ms">send</span></button></form>
+      <form class="kb" id="kb"><textarea id="kbi" placeholder="Type here, then Send to put the text on the TV" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><button class="btn" type="submit"><span class="ms">send</span>Send to TV</button></form>
     </div>
 
     <div class="view" data-v="profiles" hidden>

@@ -42,7 +42,7 @@
   let cm = localStorage.getItem('ampCursorMode') === '1';
   function setCm(on) {
     cm = on; localStorage.setItem('ampCursorMode', on ? '1' : '0');
-    $('#pad').classList.toggle('cm', on); $('#cmBtn').classList.toggle('on', on);
+    $('#pad').classList.toggle('cm', on); $('.padw').classList.toggle('cm', on); $('#cmBtn').classList.toggle('on', on);
     $('#cmBtn .ms').textContent = on ? 'gamepad' : 'arrow_selector_tool';
     $('#cmBtn').title = on ? 'Back to arrow keys' : 'Cursor mode: use the dial area as a touchpad';
   }
@@ -95,12 +95,13 @@
     send(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
   });
 
+  $('#kbi').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#kb').requestSubmit(); } });
   $('#kb').addEventListener('submit', e => { e.preventDefault(); const v = $('#kbi').value; if (v) { send('text', v); $('#kbi').value = ''; } });
   $('#closeApp').addEventListener('click', () => api('/api/close', {}));
 
   // keyboard shortcuts when used from a PC
   document.addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.matches('input,textarea')) return;
     const m = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', Backspace: 'back', h: 'home', m: 'mute', '+': 'vol_up', '-': 'vol_down', ' ': 'playpause' }[e.key];
     if (m) { e.preventDefault(); send(m); }
   });
@@ -169,7 +170,9 @@
       $$('#profs [data-pk]').forEach(b => b.onclick = () => pinKey(b.dataset.pk));
       return;
     }
-    $('#profs').innerHTML = `<div class="profs">${r.profiles.map(p => `<button class="prb${p.id === r.active ? ' on' : ''}" data-p="${esc(p.id)}">${AMP.pfpHTML(p.pfp)}${esc(p.name)}<small>${p.id === r.active ? 'On the TV' : p.pin_set ? 'PIN' : ''}</small></button>`).join('')}</div>`;
+    const n = r.profiles.length + 1, cols = n <= 2 ? 1 : n <= 6 ? 2 : 3;
+    $('#profs').innerHTML = `<div class="profs" style="grid-template-columns:repeat(${cols},1fr)">${r.profiles.map(p => `<button class="prb${p.id === r.active ? ' on' : ''}" data-p="${esc(p.id)}">${AMP.pfpHTML(p.pfp)}${esc(p.name)}<small>${p.id === r.active ? 'On the TV' : p.pin_set ? 'PIN' : ''}</small></button>`).join('')}
+      <a class="prb add" href="/config#profiles"><span class="ms">person_add</span>Add profile<small>On the Configuration Dashboard</small></a></div>`;
     $$('#profs [data-p]').forEach(b => b.onclick = () => {
       const p = r.profiles.find(x => x.id === b.dataset.p);
       if (p.pin_set && p.id !== r.active) { pinFor = p; pin = ''; return renderProfiles(); }
