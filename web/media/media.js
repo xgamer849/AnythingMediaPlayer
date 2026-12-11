@@ -310,7 +310,7 @@
     get S() { return S; }, get WX() { return WX; }, get page() { return page; },
     render: (...a) => render(...a), setCur: (...a) => setCur(...a), cur: () => cur(), go: p => go(p),
     closeOverlays: () => closeOverlays(), anyOverlay: () => anyOverlay(), restoreFocus: k => restoreFocus(k),
-    saveLayout: b => saveLayout(b), setHidden: (...a) => setHidden(...a), secName: id => secName(id),
+    saveLayout: b => saveLayout(b), overlay: v => overlay(v), mirror: MIRROR, setHidden: (...a) => setHidden(...a), secName: id => secName(id),
     pagesAll: () => { const o = S.settings.pages_hidden; S.settings.pages_hidden = []; const r = pages(); S.settings.pages_hidden = o; return r; },
     reload: async () => { await loadState(); render(); },
     cardNames: { greeting: 'Greeting', weather: 'Weather', apps: 'Apps', news: 'Top stories', thermostats: 'Thermostats', music: 'Music', detections: 'Detections', cameras: 'Cameras', lights: 'Quick lights' },
@@ -490,8 +490,9 @@
     $('#holdMenu [data-hold="move"]').hidden = kind === 'sec';
     $$('#holdMenu [data-hold]').forEach(b => b.dataset.act = 'hold:' + b.dataset.hold);
     $('#holdMenu').hidden = false;
-    setCur($('#holdMenu [data-f]'));
     editing('menu', name || id, kind);
+    overlay('hold');
+    setCur($('#holdMenu [data-f]'));
   }
   /* tell the Remote that the Move / Hide menu or move mode is up, so it can show matching buttons */
   let editNow = '';
@@ -504,7 +505,7 @@
   function holdAction(x) {
     $('#holdMenu').hidden = true;
     const t = holdTarget;
-    editing('');
+    editing(''); overlay('');
     if (!t) return;
     if (x === 'cancel') return restoreFocus(t.k);
     if (x === 'hide') { setHidden(t.kind, t.id, true); toast(`${t.name} hidden. Restore it from Customize > Layout.`); return; }
@@ -586,7 +587,11 @@
   const saveLayout = body => api('/api/layout', body);
 
   // ------------------------------------------------------------------ overlays
+  /* tell the Remote preview which menu is open on the TV, so it shows the same one */
+  let ovlNow = '';
+  function overlay(v) { if (MIRROR || v === ovlNow) return; ovlNow = v; api('/api/status', { overlay: v }).catch(() => {}); }
   function closeOverlays() {
+    overlay('');
     const big = $('#camBig'); if (big) big.src = '';  // stops a live MJPEG feed
     M.closers.forEach(f => f());
     if (!$('#holdMenu').hidden) editing('');
@@ -712,7 +717,7 @@
   document.addEventListener('pointerup', () => clearTimeout(pT));
   document.addEventListener('pointermove', () => document.body.classList.remove('nocur'));
   /* preview: a long press on an item selects it on the TV and opens Move / Hide there */
-  let mHoldT = null, mHeld = false;
+  let mHoldT = null, mHeld = false, mirOv = '';
   if (MIRROR) {
     const holdOn = el => { mHeld = true; setCur(el, true); api('/api/command', { action: 'select', value: el.dataset.k, from: 'preview' }).then(() => api('/api/command', { action: 'ok_hold', from: 'preview' })); };
     document.addEventListener('pointerdown', e => {
@@ -753,6 +758,14 @@
       const st = m.status || (m.type === 'hello' && m.status);
       if (st && (m.type === 'status' || m.type === 'hello')) {
         if (st.page && st.page !== page && (PAGE[st.page])) { page = st.page; closeOverlays(); render(false); }
+        const ov = st.overlay || '';
+        if (ov !== mirOv) {
+          mirOv = ov;
+          if (!ov) closeOverlays();
+          else if (ov.startsWith('custom:') && M.openCustom) { M.setCustomTab(ov.slice(7)); M.openCustom(); }
+          else if (ov === 'profiles' && M.openProfiles) await M.openProfiles();
+          else if (ov === 'hold' && st.editing) { const [, , ...nm] = st.editing.split(':'); $('#holdTitle').textContent = nm.join(':'); $('#holdMenu').hidden = false; }
+        }
         if (st.focus) { const el = $(`[data-k="${CSS.escape(st.focus)}"]`); if (el && el !== cur()) setCur(el); }
         return;
       }
@@ -809,7 +822,7 @@
   // ------------------------------------------------------------------ boot
   (async () => {
     await loadState();
-    if (!MIRROR && S.status && S.status.editing) api('/api/status', { editing: '' });
+    if (!MIRROR && S.status && (S.status.editing || S.status.overlay)) api('/api/status', { editing: '', overlay: '' });
     if (MIRROR && S.status && PAGE[S.status.page]) page = S.status.page;   // the preview opens on the page the TV shows
     render(false);
     if (MIRROR && S.status && S.status.focus) { const el = $(`[data-k="${CSS.escape(S.status.focus)}"]`); if (el) setCur(el, true); }
@@ -820,5 +833,9 @@
     const fk = cur() && cur().dataset.k;
     render();
     if (MIRROR && fk) { const el = $(`[data-k="${CSS.escape(fk)}"]`); if (el) setCur(el, true); }
+    if (MIRROR) { const st = (await api('/api/state').catch(() => ({}))).status || {}; const ov = st.overlay || '';
+      if (ov.startsWith('custom:') && M.openCustom) { mirOv = ov; M.setCustomTab(ov.slice(7)); M.openCustom(); }
+      else if (ov === 'profiles' && M.openProfiles) { mirOv = ov; M.openProfiles(); }
+      if (st.focus) { const el = $(`[data-k="${CSS.escape(st.focus)}"]`); if (el) setCur(el, true); } }
   })();
 })();

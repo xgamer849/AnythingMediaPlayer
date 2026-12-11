@@ -456,3 +456,13 @@ html.mirror *{animation-duration:0s!important;transition:none!important}
 html.mirror [data-f]{cursor:pointer}
 html.mirror,html.mirror *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 html.mirror .an{opacity:1!important;transform:none!important;animation:none!important}
+/* Customize menu: centered glass panel */
+.drawer{background:rgba(0,0,0,.22);backdrop-filter:blur(3px)}
+.d-card.cz{position:relative;right:auto;top:auto;bottom:auto;width:min(46rem,92vw);max-height:calc(100vh - 4rem);
+  background:rgba(255,255,255,.5)!important;backdrop-filter:blur(30px) saturate(170%);-webkit-backdrop-filter:blur(30px) saturate(170%);
+  border:1px solid rgba(255,255,255,.55);box-shadow:0 30px 80px -20px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.6);animation:czin .25s cubic-bezier(.2,.8,.2,1)}
+.amp.dark .d-card.cz{background:rgba(18,24,26,.5)!important;border-color:rgba(255,255,255,.12);box-shadow:0 30px 80px -20px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.08)}
+.d-card.cz .ani,.d-card.cz .fch,.d-card.cz .mini,.d-card.cz .pfpb{background:rgba(255,255,255,.35)}
+.amp.dark .d-card.cz .ani,.amp.dark .d-card.cz .fch,.amp.dark .d-card.cz .mini,.amp.dark .d-card.cz .pfpb{background:rgba(255,255,255,.07)}
+.d-card.cz .fch.on,.d-card.cz .mini.on{background:var(--a2);color:#fff}
+@keyframes czin{from{opacity:0;transform:scale(.96)}}

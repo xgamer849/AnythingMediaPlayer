@@ -969,7 +969,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/close":
             return self.send_json(close_app())
         if p == "/api/status":
-            STATUS.update({k: v for k, v in body.items() if k in ("page", "focus", "editing")})
+            STATUS.update({k: v for k, v in body.items() if k in ("page", "focus", "editing", "overlay")})
             broadcast({"type": "status", "status": STATUS}, role="remote")
             return self.send_json({"ok": True})
         if p == "/api/layout":  # select+hold edits made on the TV, the remote, or Configuration (per profile)

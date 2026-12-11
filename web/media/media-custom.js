@@ -36,6 +36,7 @@
       <div class="czb">${tab === 'look' ? look(s, a) : tab === 'pfp' ? pfps(prof) : layout(s)}</div>
       <div class="czf"><span class="muted">${esc(lanHint())}</span><button class="btn ghost" tabindex="0" data-f data-k="d-close" data-act="close">Close</button></div>`;
     $('#drawer').hidden = false;
+    M.overlay('custom:' + tab);
     if (tab === 'look') wheel();
     drawTrack();
     M.setCur((k && $(`#drawer [data-k="${CSS.escape(k)}"]`)) || $(`#drawer [data-k="czt-${tab}"]`), true);
@@ -108,6 +109,7 @@
       mk.hidden = false; mk.style.left = x * 100 + '%'; mk.style.top = y * 100 + '%'; mk.style.background = hx;
       if (done) chooseColor(hx); else AMP.setAccent(document.body, hx);
     };
+    if (M.mirror) return;   // the Remote preview only selects; it never changes colors itself
     wh.addEventListener('pointerdown', e => { e.stopPropagation(); wh.setPointerCapture(e.pointerId); pick(e); wh.onpointermove = ev => pick(ev); wh.onpointerup = ev => { wh.onpointermove = wh.onpointerup = null; pick(ev, true); }; });
   }
   function stops() { const a = anim(); return a.rand ? (AMP.ANIM.r || []) : a.stops.slice().sort((x, y) => x.p - y.p); }
@@ -156,6 +158,7 @@
     addStop(c.dataset.col); return true;
   });
   M.openCustom = () => openCustom();
+  M.setCustomTab = t => { tab = t; };
 
   // ---------------------------------------------------------------- profiles + PIN
   let pinFor = null, pin = '';
@@ -171,6 +174,7 @@
       <p class="muted">Add people and PINs on the Configuration Dashboard &gt; Profiles.</p>
       <div style="margin-top:1rem"><button class="btn ghost" tabindex="0" data-f data-k="m-close" data-act="close">Close</button></div>`;
     $('#modal').hidden = false;
+    M.overlay('profiles');
     M.setCur($(`#mCard [data-k="prof-${r.active}"]`) || $('#mCard [data-f]'));
     window._ampProfiles = r.profiles;
   }
