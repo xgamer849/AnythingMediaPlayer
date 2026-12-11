@@ -38,12 +38,60 @@
     b.addEventListener('contextmenu', e => e.preventDefault());
   });
 
+  // cursor mode: the dial area becomes a touchpad for an on-screen cursor on the TV
+  let cm = localStorage.getItem('ampCursorMode') === '1';
+  function setCm(on) {
+    cm = on; localStorage.setItem('ampCursorMode', on ? '1' : '0');
+    $('#pad').classList.toggle('cm', on); $('#cmBtn').classList.toggle('on', on);
+    $('#cmBtn .ms').textContent = on ? 'gamepad' : 'arrow_selector_tool';
+    $('#cmBtn').title = on ? 'Back to arrow keys' : 'Cursor mode: use the dial area as a touchpad';
+  }
+  $('#cmBtn').addEventListener('click', () => { buzz(); setCm(!cm); toast(cm ? 'Cursor mode: slide on the pad' : 'Arrow keys'); });
+  setCm(cm);
+  {
+    const pts = new Map();
+    let acc = { dx: 0, dy: 0, kind: 'pointer' }, busy = false, moved = 0, downT = 0, multi = false;
+    const flush = async () => {
+      if (busy || (!acc.dx && !acc.dy)) return;
+      const v = { dx: Math.round(acc.dx), dy: Math.round(acc.dy) }, kind = acc.kind;
+      acc.dx = acc.dy = 0; busy = true;
+      await api('/api/command', { action: kind, value: v, from: name }).catch(() => {});
+      busy = false; if (acc.dx || acc.dy) flush();
+    };
+    const pad = $('#pad');
+    pad.addEventListener('pointerdown', e => {
+      if (!cm) return;
+      e.preventDefault(); pad.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) { moved = 0; downT = Date.now(); multi = false; } else multi = true;
+      pad.classList.add('act');
+    });
+    pad.addEventListener('pointermove', e => {
+      if (!cm || !pts.has(e.pointerId)) return;
+      const p = pts.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (multi) { if (pts.size > 1 && e.pointerId === [...pts.keys()][0]) { acc.kind = 'scroll'; acc.dy += dy; } }
+      else { acc.kind = 'pointer'; const g = 1 + Math.min(2, Math.hypot(dx, dy) / 12); acc.dx += dx * g; acc.dy += dy * g; }
+      flush();
+    });
+    const up = e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pts.size) return;
+      pad.classList.remove('act');
+      if (!multi && moved < 8 && Date.now() - downT < 350) { buzz(15); api('/api/command', { action: 'click', value: {}, from: name }); }
+    };
+    pad.addEventListener('pointerup', up);
+    pad.addEventListener('pointercancel', up);
+  }
+
   // swipe on the pad acts like arrows too
   let sx, sy;
   $('#pad').addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   $('#pad').addEventListener('touchend', e => {
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 50 || e.target.closest('button')) return;
+    if (cm || Math.max(Math.abs(dx), Math.abs(dy)) < 50 || e.target.closest('button')) return;
     send(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
   });
 

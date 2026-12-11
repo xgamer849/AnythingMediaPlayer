@@ -641,6 +641,37 @@
     setCur(el);
   }
 
+  // ------------------------------------------------------------------ Remote touchpad (cursor mode)
+  const PAD = { x: innerWidth / 2, y: innerHeight / 2, t: null };
+  function pad(kind, v) {
+    let c = $('#vcur');
+    if (!c) { c = document.createElement('div'); c.id = 'vcur'; c.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 2.5v17.2l4.6-4.4 2.9 6.6 3-1.3-2.9-6.5h6.3z"/></svg>'; document.body.appendChild(c); }
+    const speed = Math.max(1, innerWidth / 900);
+    if (kind === 'pointer') {
+      PAD.x = Math.max(0, Math.min(innerWidth - 2, PAD.x + v.dx * speed));
+      PAD.y = Math.max(0, Math.min(innerHeight - 2, PAD.y + v.dy * speed));
+      const el = document.elementFromPoint(PAD.x, PAD.y), f = el && el.closest('[data-f]');
+      if (f && f !== cur() && !move) setCur(f, true);   // the highlight follows the cursor
+    }
+    c.style.transform = `translate(${PAD.x}px,${PAD.y}px)`;
+    c.classList.add('on');
+    clearTimeout(PAD.t); PAD.t = setTimeout(() => c.classList.remove('on'), 5000);
+    const el = document.elementFromPoint(PAD.x, PAD.y);
+    if (!el) return;
+    if (kind === 'click') {
+      c.classList.remove('tap'); void c.offsetWidth; c.classList.add('tap');
+      const f = el.closest('[data-f]');
+      if (f) f.click();
+      else if (el.closest('.sheet,.modal,.drawer') === el) back();   // a click on the dimmed backdrop closes the menu
+      else el.click();
+    }
+    if (kind === 'scroll') {
+      let s = el;
+      while (s && s !== document.body && !(s.scrollHeight > s.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement;
+      (s && s !== document.body ? s : document.scrollingElement).scrollBy({ top: v.dy * 3 });
+    }
+  }
+
   // ------------------------------------------------------------------ input
   function back() {
     if (!$('#launch').hidden) { api('/api/close', {}); hideLaunch(); return; }
@@ -671,6 +702,7 @@
       case 'home': return home();
       case 'menu': return anyOverlay() ? closeOverlays() : openDrawer();
       case 'page': return go(value);
+      case 'pointer': case 'click': case 'scroll': return pad(action, value || {});
       case 'select': {
         const el = $(`[data-k="${CSS.escape(String(value || ''))}"]`);
         if (el) { if (anyOverlay() && !el.closest('.sheet,.modal,.drawer,.player,.iview')) closeOverlays(); setCur(el); }

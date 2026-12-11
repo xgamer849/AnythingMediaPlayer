@@ -372,3 +372,19 @@ else:
 
     def type_text(text):
         pass
+
+
+# --------------------------------------------------------------------------
+# Remote touchpad: moves the real mouse while an app is in front (Live mode)
+# --------------------------------------------------------------------------
+def mouse(kind: str, dx: float = 0, dy: float = 0) -> None:
+    if not LIVE_CAPABLE:
+        return
+    MOVE, LDOWN, LUP, WHEEL = 0x0001, 0x0002, 0x0004, 0x0800
+    if kind == "move":
+        user32.mouse_event(MOVE, int(dx), int(dy), 0, 0)
+    elif kind == "click":
+        user32.mouse_event(LDOWN, 0, 0, 0, 0)
+        user32.mouse_event(LUP, 0, 0, 0, 0)
+    elif kind == "scroll":
+        user32.mouse_event(WHEEL, 0, 0, ctypes.c_uint32(int(-dy * 4) & 0xFFFFFFFF).value, 0)

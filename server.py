@@ -285,6 +285,14 @@ def run_command(cmd: dict, source="remote"):
             launcher.type_text(str(value or ""))
         broadcast({"type": "command", "action": "text", "value": value, "from": source})
         return result
+    if action in ("pointer", "click", "scroll"):  # the Remote's touchpad (cursor mode)
+        v = value if isinstance(value, dict) else {}
+        dx = max(-400.0, min(400.0, float(v.get("dx", 0) or 0)))
+        dy = max(-400.0, min(400.0, float(v.get("dy", 0) or 0)))
+        if live and STATUS.get("app"):
+            launcher.mouse({"pointer": "move"}.get(action, action), dx, dy)  # the app is in front: drive the real mouse
+        broadcast({"type": "command", "action": action, "value": {"dx": dx, "dy": dy}, "from": source}, role="media")
+        return result
     if action == "select":  # the Remote's tap-to-select preview moves the TV's highlight
         broadcast({"type": "command", "action": "select", "value": str(value or "")[:80], "from": source}, role="media")
         return result

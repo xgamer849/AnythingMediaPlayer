@@ -87,11 +87,23 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .ed .mv{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(3,56px);gap:6px;justify-content:center}
 .ed .mv .k{height:56px}
 .ed .mv .ok{background:var(--a2);color:#fff;border:0}
+/* cursor mode: the dial becomes a touchpad */
+.padw{position:relative;width:min(300px,78vw);margin:4px auto 0}
+.padw .pad{margin:0;width:100%;transition:border-radius .25s}
+.cmb{position:absolute;right:-10px;top:-10px;z-index:3;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--card2);color:var(--tx2);display:grid;place-items:center;cursor:pointer;box-shadow:var(--sh);transition:background .2s,color .2s}
+.cmb.on{background:var(--a2);color:#fff;border-color:transparent}
+.cmb .ms{font-size:24px}
+.pad .tp{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--tx3);text-align:center;pointer-events:none}
+.pad .tp .ms{font-size:42px;color:var(--a2)}.pad .tp b{color:var(--tx2);font-size:14px}.pad .tp small{font-size:12px}
+.pad.cm{border-radius:32px;touch-action:none;cursor:crosshair}
+.pad.cm>button,.pad.cm .hint{display:none}
+.pad.cm .tp{display:flex}
+.pad.cm.act{background:color-mix(in oklab,var(--a2) 10%,var(--card))}
 /* widget mode: just shortcuts + small pad, for a home-screen widget web view */
 .w .now,.w .nav,.w .hd .r,.w [data-v=keyboard],.w [data-v=preview],.w [data-v=profiles]{display:none!important}
 .w .view[data-v=remote],.w .view[data-v=shortcuts]{display:block!important}
 .w .wrap{padding-bottom:20px}
-.w .pad{width:min(200px,60vw)}
+.w .padw{width:min(200px,60vw)}
 .w .pad .ms{font-size:30px}
 </style>
 </head>
@@ -108,6 +120,8 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 
   <div class="c mainc">
     <div class="view" data-v="remote">
+      <div class="padw">
+      <button class="cmb" id="cmBtn" title="Cursor mode: use the dial area as a touchpad"><span class="ms">arrow_selector_tool</span></button>
       <div class="pad" id="pad">
         <button class="u" data-a="up"><span class="ms">keyboard_arrow_up</span></button>
         <button class="l" data-a="left"><span class="ms">keyboard_arrow_left</span></button>
@@ -115,6 +129,8 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
         <button class="d" data-a="down"><span class="ms">keyboard_arrow_down</span></button>
         <button class="ok" data-a="ok" data-hold="ok_hold">OK</button>
         <div class="hint">Hold OK to move or hide an app or card</div>
+        <div class="tp" id="tp"><span class="ms">swipe</span><b>Slide to move the cursor</b><small>Tap to click · two fingers to scroll</small></div>
+      </div>
       </div>
       <div class="keys" style="margin-top:34px">
         <button class="k" data-a="back"><span class="ms">arrow_back</span>Back</button>
