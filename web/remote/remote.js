@@ -76,13 +76,69 @@
     $('#closeApp').hidden = !running;
   }
 
+  // ---- views: remote, tap-to-select preview, shortcuts, keyboard, profiles
+  let view = localStorage.getItem('ampRemoteView') || 'remote';
+  function show(v) {
+    view = v; localStorage.setItem('ampRemoteView', v);
+    $$('.view').forEach(e => e.hidden = e.dataset.v !== v);
+    $$('#nav [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+    const box = $('#pvw');
+    if (v === 'preview') {
+      if (!box.querySelector('iframe')) box.innerHTML = '<iframe src="/media?mirror=1" title="Media Dashboard preview" scrolling="no"></iframe>';
+      fitPreview();
+    } else box.innerHTML = '';   // the preview only runs while it's on screen
+    if (v === 'profiles') renderProfiles();
+  }
+  function fitPreview() { const f = $('#pvw iframe'); if (f) f.style.transform = `scale(${$('#pvw').clientWidth / 1280})`; }
+  window.addEventListener('resize', fitPreview);
+  $$('#nav [data-view]').forEach(b => b.addEventListener('click', () => { buzz(); show(b.dataset.view); }));
+  $('#pfBtn').addEventListener('click', () => show('profiles'));
+
+  // ---- profiles: switch who is using the TV (PIN asked here when the profile has one)
+  let pinFor = null, pin = '';
+  async function renderProfiles() {
+    const r = await api('/api/profiles').catch(() => null);
+    if (!r) return;
+    if (pinFor) {
+      $('#profs').innerHTML = `<div class="pinbox">${AMP.pfpHTML(pinFor.pfp, 'big')}<div style="font-weight:600;margin-top:8px">${esc(pinFor.name)}</div>
+        <div class="pins">${Array.from({ length: 4 }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'x', 0, 'del'].map(k => `<button data-pk="${k}">${k === 'del' ? '<span class="ms">backspace</span>' : k === 'x' ? '<span class="ms">close</span>' : k}</button>`).join('')}</div></div>`;
+      $$('#profs [data-pk]').forEach(b => b.onclick = () => pinKey(b.dataset.pk));
+      return;
+    }
+    $('#profs').innerHTML = `<div class="profs">${r.profiles.map(p => `<button class="prb${p.id === r.active ? ' on' : ''}" data-p="${esc(p.id)}">${AMP.pfpHTML(p.pfp)}${esc(p.name)}<small>${p.id === r.active ? 'On the TV' : p.pin_set ? 'PIN' : ''}</small></button>`).join('')}</div>`;
+    $$('#profs [data-p]').forEach(b => b.onclick = () => {
+      const p = r.profiles.find(x => x.id === b.dataset.p);
+      if (p.pin_set && p.id !== r.active) { pinFor = p; pin = ''; return renderProfiles(); }
+      switchTo(p.id);
+    });
+  }
+  async function switchTo(id, code) {
+    const r = await fetch('/api/profile/switch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, pin: code }) }).then(x => x.json()).catch(() => ({ ok: false }));
+    if (r.ok) { pinFor = null; toast(`${r.profile.name} is on the TV`); buzz(30); renderProfiles(); return true; }
+    if (r.pin_required) { pin = ''; toast('Wrong PIN'); renderProfiles(); return false; }
+    toast(r.error || 'Couldn\'t switch'); return false;
+  }
+  function pinKey(k) {
+    buzz();
+    if (k === 'x') { pinFor = null; return renderProfiles(); }
+    if (k === 'del') pin = pin.slice(0, -1); else if (pin.length < 4) pin += k;
+    renderProfiles();
+    if (pin.length === 4) switchTo(pinFor.id, pin);
+  }
+
   async function load() {
     S = await api('/api/state');
     AMP.applyTheme(document.body, S.settings);
     document.body.classList.add('dark');
     $('#dev').textContent = S.settings.device_name;
+    if (S.profile) {
+      $('#pfBtn').innerHTML = `${AMP.pfpHTML(S.profile.pfp)}${esc(S.profile.name)}`;
+      $('#navProf').innerHTML = AMP.pfpHTML(S.profile.pfp);
+    }
     renderShortcuts();
     renderStatus(S.status);
+    if (view === 'profiles') renderProfiles();
   }
 
   AMP.events('remote', name, m => {
@@ -98,6 +154,7 @@
   });
 
   (async () => {
+    show(qs.get('view') || view);
     await load();
     // ?do=launch:netflix  (home-screen shortcuts and the iOS widget open these)
     const d = qs.get('do');

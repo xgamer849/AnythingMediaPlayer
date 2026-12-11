@@ -53,8 +53,34 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .kb{display:flex;gap:8px}
 .kb input{flex:1}
 .empty{color:var(--tx3);font-size:13px}
+/* main card + floating bubble navbar */
+.wrap{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+.hd .pf{display:flex;align-items:center;gap:8px;height:42px;padding:0 12px 0 4px;border-radius:21px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:600 13px Inter;cursor:pointer}
+.hd .pf .pfp{font-size:13px}
+.mainc{padding:18px!important;border-radius:28px!important}
+.view[hidden]{display:none!important}
+.nav{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:6px;padding:7px;border-radius:999px;background:color-mix(in oklab,var(--rail) 88%,transparent);backdrop-filter:blur(18px);box-shadow:0 14px 40px -10px rgba(0,0,0,.6);z-index:20}
+.nav button{width:52px;height:52px;border-radius:50%;border:0;background:transparent;color:rgba(255,255,255,.65);display:grid;place-items:center;cursor:pointer;transition:background .2s,color .2s,transform .15s}
+.nav button.on{background:var(--a2);color:#fff;box-shadow:0 6px 18px -4px var(--a2)}
+.nav button:active{transform:scale(.92)}
+.nav button .pfp{font-size:14px}
+.pvw{position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#000;box-shadow:inset 0 0 0 1px var(--line)}
+.pvw iframe{position:absolute;left:0;top:0;width:1280px;height:720px;border:0;transform-origin:0 0}
+.pvh{font-size:12px;color:var(--tx3);text-align:center;margin:10px 0 4px}
+.pvk{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
+.pvk .k{height:46px}
+.profs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.prb{border:0;background:var(--card2);color:var(--tx);border-radius:20px;padding:14px 6px;display:grid;justify-items:center;gap:8px;font:600 13px Inter;cursor:pointer}
+.prb .pfp{font-size:24px}.prb.on{box-shadow:0 0 0 2px var(--a2)}.prb small{font-weight:500;color:var(--tx3);font-size:11px}
+.pinbox{text-align:center}.pinbox .pins{display:flex;gap:12px;justify-content:center;margin:14px 0}.pinbox .pins i{width:14px;height:14px;border-radius:50%;border:2px solid var(--tx3)}.pinbox .pins i.on{background:var(--a2);border-color:var(--a2)}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:260px;margin:0 auto}
+.pinpad button{height:54px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:600 20px Inter;cursor:pointer}
+.vt{font-size:12px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;margin:0 0 12px;display:flex;align-items:center}
+.vt a{margin-left:auto;color:var(--a2);text-decoration:none;text-transform:none;letter-spacing:0}
 /* widget mode: just shortcuts + small pad, for a home-screen widget web view */
-.w .now,.w .kbw,.w .media,.w .hd .r{display:none}
+.w .now,.w .nav,.w .hd .r,.w [data-v=keyboard],.w [data-v=preview],.w [data-v=profiles]{display:none!important}
+.w .view[data-v=remote],.w .view[data-v=shortcuts]{display:block!important}
+.w .wrap{padding-bottom:20px}
 .w .pad{width:min(200px,60vw)}
 .w .pad .ms{font-size:30px}
 </style>
@@ -64,43 +90,72 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
   <div class="hd">
     <div class="lg"><span class="ms f">settings_remote</span></div>
     <div><b id="dev">Media PC</b><small><i id="dot"></i><span id="conn">Connecting…</span></small></div>
-    <div class="r"><a class="ib" href="/config" title="Configuration Dashboard"><span class="ms">tune</span></a></div>
+    <div class="r"><button class="pf" id="pfBtn" title="Switch user"></button><a class="ib" href="/config" title="Configuration Dashboard"><span class="ms">tune</span></a></div>
   </div>
 
   <div class="c now" id="now"><div class="ic"><span class="ms f" id="nowIc">home</span></div><div><b id="nowT">Home</b><small id="nowS">Media Dashboard</small></div>
     <button class="ib x" id="closeApp" hidden title="Close app"><span class="ms">close</span></button></div>
 
-  <div class="pad" id="pad">
-    <button class="u" data-a="up"><span class="ms">keyboard_arrow_up</span></button>
-    <button class="l" data-a="left"><span class="ms">keyboard_arrow_left</span></button>
-    <button class="r" data-a="right"><span class="ms">keyboard_arrow_right</span></button>
-    <button class="d" data-a="down"><span class="ms">keyboard_arrow_down</span></button>
-    <button class="ok" data-a="ok" data-hold="ok_hold">OK</button>
-    <div class="hint">Hold OK to move or hide an app or card</div>
-  </div>
-
-  <div>
-    <div class="keys">
-      <button class="k" data-a="back"><span class="ms">arrow_back</span>Back</button>
-      <button class="k" data-a="home"><span class="ms">home</span>Home</button>
-      <button class="k" data-a="menu"><span class="ms">menu</span>Menu</button>
+  <div class="c mainc">
+    <div class="view" data-v="remote">
+      <div class="pad" id="pad">
+        <button class="u" data-a="up"><span class="ms">keyboard_arrow_up</span></button>
+        <button class="l" data-a="left"><span class="ms">keyboard_arrow_left</span></button>
+        <button class="r" data-a="right"><span class="ms">keyboard_arrow_right</span></button>
+        <button class="d" data-a="down"><span class="ms">keyboard_arrow_down</span></button>
+        <button class="ok" data-a="ok" data-hold="ok_hold">OK</button>
+        <div class="hint">Hold OK to move or hide an app or card</div>
+      </div>
+      <div class="keys" style="margin-top:34px">
+        <button class="k" data-a="back"><span class="ms">arrow_back</span>Back</button>
+        <button class="k" data-a="home"><span class="ms">home</span>Home</button>
+        <button class="k" data-a="menu"><span class="ms">menu</span>Menu</button>
+      </div>
+      <div class="keys media">
+        <button class="k" data-a="vol_down" data-repeat><span class="ms">volume_down</span></button>
+        <button class="k" data-a="mute"><span class="ms">volume_off</span></button>
+        <button class="k" data-a="vol_up" data-repeat><span class="ms">volume_up</span></button>
+        <button class="k" data-a="playpause"><span class="ms">play_pause</span></button>
+      </div>
     </div>
-    <div class="keys media">
-      <button class="k" data-a="vol_down" data-repeat><span class="ms">volume_down</span></button>
-      <button class="k" data-a="mute"><span class="ms">volume_off</span></button>
-      <button class="k" data-a="vol_up" data-repeat><span class="ms">volume_up</span></button>
-      <button class="k" data-a="playpause"><span class="ms">play_pause</span></button>
+
+    <div class="view" data-v="preview" hidden>
+      <div class="vt">Tap to select on the TV</div>
+      <div class="pvw" id="pvw"></div>
+      <div class="pvh">Tap anything to move the TV's selection there. Tap the selected item again, or OK, to open it on the TV.</div>
+      <div class="pvk">
+        <button class="k" data-a="back"><span class="ms">arrow_back</span></button>
+        <button class="k" data-a="home"><span class="ms">home</span></button>
+        <button class="k" data-a="ok" data-hold="ok_hold" style="background:var(--a2);color:#fff;border:0">OK</button>
+        <button class="k" data-a="vol_down" data-repeat><span class="ms">volume_down</span></button>
+        <button class="k" data-a="vol_up" data-repeat><span class="ms">volume_up</span></button>
+      </div>
     </div>
-  </div>
 
-  <div class="sec">Shortcuts <a href="/config#shortcuts">Edit</a></div>
-  <div class="sc" id="sc"></div>
+    <div class="view" data-v="shortcuts" hidden>
+      <div class="vt">Shortcuts <a href="/config#shortcuts">Edit</a></div>
+      <div class="sc" id="sc"></div>
+    </div>
 
-  <div class="kbw">
-    <div class="sec" style="margin-bottom:8px">Keyboard</div>
-    <form class="kb" id="kb"><input id="kbi" placeholder="Type to send text to the TV" autocomplete="off"><button class="btn" type="submit"><span class="ms">send</span></button></form>
+    <div class="view" data-v="keyboard" hidden>
+      <div class="vt">Keyboard</div>
+      <form class="kb" id="kb"><input id="kbi" placeholder="Type to send text to the TV" autocomplete="off"><button class="btn" type="submit"><span class="ms">send</span></button></form>
+    </div>
+
+    <div class="view" data-v="profiles" hidden>
+      <div class="vt">Who's watching? <a href="/config#profiles">Manage</a></div>
+      <div id="profs"></div>
+    </div>
   </div>
 </div>
+
+<nav class="nav" id="nav">
+  <button data-view="remote" class="on" title="Remote"><span class="ms">settings_remote</span></button>
+  <button data-view="preview" title="Tap-to-select preview"><span class="ms">touch_app</span></button>
+  <button data-view="shortcuts" title="Shortcuts"><span class="ms">bolt</span></button>
+  <button data-view="keyboard" title="Keyboard"><span class="ms">keyboard</span></button>
+  <button data-view="profiles" id="navProf" title="Switch user"><span class="ms">account_circle</span></button>
+</nav>
 <script src="/shared/core.js"></script>
 <script src="/remote/remote.js"></script>
 </body></html>

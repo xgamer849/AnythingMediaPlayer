@@ -128,3 +128,18 @@ details summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
 }
 .camth{width:84px;height:48px;border-radius:10px;object-fit:cover;background:#1a1d20;flex:none}
 .btn.sm{height:32px;padding:0 10px;font-size:12px}
+
+/* profiles */
+.top .pill.profsel{gap:6px;padding:0 6px 0 4px}
+.profsel .pfp{font-size:12px}
+.profsel select{border:0;background:transparent;color:inherit;font:600 13px Inter;padding:0 4px;height:auto;min-width:0;box-shadow:none}
+.profl{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin:16px 0}
+.prc{display:flex;align-items:center;gap:14px;padding:16px!important;flex-wrap:wrap}
+.prc .pfp{font-size:22px}.prc .pi{flex:1;min-width:120px}.prc .pi b{display:block;font-size:16px}.prc .pi small{color:var(--tx3);display:flex;align-items:center;gap:3px}.prc .pi small .ms{font-size:14px}
+.prc .pa{display:flex;gap:6px;flex-wrap:wrap;width:100%}
+.prc.act{box-shadow:0 0 0 2px var(--a2)}
+.prc.add{justify-content:center;border:2px dashed var(--line);background:transparent;color:var(--tx2);cursor:pointer;min-height:110px;font:inherit}
+.pfpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:8px;margin:6px 0}
+.pfpo{border:0;background:var(--card2);border-radius:16px;padding:8px;cursor:pointer;display:grid;place-items:center}
+.pfpo .pfp{font-size:16px}.pfpo.on{box-shadow:0 0 0 2px var(--a2)}
+.chip{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:15px;background:var(--a3);color:var(--a);font:600 12px Inter}

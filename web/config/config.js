@@ -1,6 +1,15 @@
 /* Configuration Dashboard. */
 (() => {
-  const { $, $$, esc, api, toast, wx, ago, greet, day, tileHTML } = AMP;
+  const { $, $$, esc, toast, wx, ago, greet, day, tileHTML } = AMP;
+  /* Configuration edits are per profile: every read and write names the profile being edited. */
+  let PROF = sessionStorage.getItem('ampCfgProfile') || '';
+  const PER_PROFILE = ['/api/settings', '/api/layout', '/api/apps', '/api/apps/order', '/api/apps/delete'];
+  function api(path, body, method) {
+    if (PROF && (path === '/api/state' || path.startsWith('/api/weather'))) path += (path.includes('?') ? '&' : '?') + 'profile=' + encodeURIComponent(PROF);
+    if (PROF && body && typeof body === 'object' && PER_PROFILE.includes(path)) body = { profile: PROF, ...body };
+    return AMP.api(path, body, method);
+  }
+  let PROFS = null, profEdit = null;
   let S = null, SYS = null, WX = null, NEWS = null, CAT = null, ENTS = null;
   let page = (location.hash || '#overview').slice(1);
   let wrapDraft = null;   // upload in progress on the App Wrapper page
@@ -10,7 +19,7 @@
   const PAGES = [
     ['overview', 'space_dashboard', 'Overview'], ['apps', 'apps', 'Apps'], ['wrapper', 'deployed_code', 'App Wrapper'],
     ['store', 'shop', 'Google Play'], ['shortcuts', 'settings_remote', 'Remote Shortcuts'], ['ha', 'home_iot_device', 'Home Assistant'], ['cams', 'videocam', 'Cameras'], ['network', 'lan', 'Network & Files'],
-    ['feeds', 'partly_cloudy_day', 'Weather & News'], ['layout', 'dashboard_customize', 'Media Dashboard'], ['system', 'settings', 'System'],
+    ['feeds', 'partly_cloudy_day', 'Weather & News'], ['layout', 'dashboard_customize', 'Media Dashboard'], ['profiles', 'group', 'Profiles'], ['system', 'settings', 'System'],
   ];
   const ICONS = ['movie', 'video_library', 'live_tv', 'tv', 'smart_display', 'music_note', 'radio', 'sports_esports', 'videogame_asset', 'sports_soccer', 'travel_explore', 'public', 'newspaper', 'partly_cloudy_day', 'home', 'lightbulb', 'videocam', 'thermostat', 'bolt', 'star', 'favorite', 'auto_awesome', 'apps', 'power_settings_new', 'volume_up', 'pause', 'nightlight', 'child_care', 'school', 'fitness_center'];
   const KEYS = [['home', 'Home'], ['back', 'Back'], ['playpause', 'Play / pause'], ['mute', 'Mute'], ['vol_up', 'Volume up'], ['vol_down', 'Volume down'], ['menu', 'Menu']];
@@ -664,6 +673,70 @@
     };
   };
 
+  // ---- Profiles
+  async function loadProfiles() { PROFS = await AMP.api('/api/profiles'); if (!PROF || !PROFS.profiles.some(p => p.id === PROF)) setProf(PROFS.active, true); return PROFS; }
+  function setProf(id, quiet) { PROF = id; sessionStorage.setItem('ampCfgProfile', id); drawProfSel(); if (!quiet) reload(); }
+  function drawProfSel() {
+    const el = $('#profSel'); if (!el || !PROFS) return;
+    el.innerHTML = PROFS.profiles.map(p => `<option value="${esc(p.id)}"${p.id === PROF ? ' selected' : ''}>${esc(p.name)}${p.id === PROFS.active ? ' (on the TV)' : ''}</option>`).join('');
+    const p = PROFS.profiles.find(x => x.id === PROF);
+    $('#profPfp').innerHTML = p ? AMP.pfpHTML(p.pfp) : '';
+  }
+  R.profiles = () => {
+    if (!PROFS) { loadProfiles().then(render); return '<h1 class="ttl">Profiles</h1><div class="muted">Loading…</div>'; }
+    const e = profEdit;
+    const form = e ? `<div class="c pgc"><h4>${e.id ? 'Edit ' + esc(e.name) : 'New profile'}</h4>
+        <div class="fr"><label class="f">Name</label><input id="pfName" value="${esc(e.name || '')}" maxlength="30" placeholder="Who is this?"></div>
+        <label class="f">Profile picture</label><div class="pfpick">${PROFS.pfps.map(id => `<button class="pfpo${e.pfp === id ? ' on' : ''}" data-pfp="${id}" title="${id}">${AMP.pfpHTML(id)}</button>`).join('')}</div>
+        <label class="f" style="margin-top:14px">Sign-in PIN</label>
+        ${chk('Ask for a 4-digit PIN when switching to this profile', '', e.pinOn, 'data-do="pinon"')}
+        ${e.pinOn ? `<div class="fr"><input id="pfPin" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="${e.pin_set ? 'Leave blank to keep the current PIN' : '4 digits'}" style="max-width:220px"></div>` : ''}
+        ${!e.id ? `<div class="fr"><label class="f">Start from</label><select id="pfCopy"><option value="">Default layout</option>${PROFS.profiles.map(p => `<option value="${esc(p.id)}">Copy of ${esc(p.name)}</option>`).join('')}</select></div>` : ''}
+        <div class="row" style="gap:8px;margin-top:14px"><button class="btn" data-do="psave"><span class="ms">save</span>Save</button><button class="btn ghost" data-do="pcancel">Cancel</button>
+        ${e.id && PROFS.profiles.length > 1 ? '<button class="btn ghost danger" data-do="pdel" style="margin-left:auto"><span class="ms">delete</span>Delete</button>' : ''}</div></div>` : '';
+    return `<h1 class="ttl">Profiles</h1>
+      <p class="muted">Each profile keeps its own colors, animation, profile picture, layout, hidden items and app order. Switch on the TV by selecting the profile bubble at the top right, or from the Remote. Apps, Home Assistant, cameras and network settings are shared.</p>
+      <div class="profl">${PROFS.profiles.map(p => `<div class="c prc${p.id === PROFS.active ? ' act' : ''}">${AMP.pfpHTML(p.pfp, 'big')}<div class="pi"><b>${esc(p.name)}</b><small>${p.id === PROFS.active ? 'On the TV now' : 'Not active'}${p.pin_set ? ' · <span class="ms">lock</span>PIN' : ''}</small></div>
+          <div class="pa"><button class="btn ghost" data-do="pedit" data-id="${esc(p.id)}"><span class="ms">edit</span>Edit</button>
+          ${p.id !== PROFS.active ? `<button class="btn ghost" data-do="pswitch" data-id="${esc(p.id)}"><span class="ms">tv</span>Use on TV</button>` : ''}
+          ${p.id !== PROF ? `<button class="btn ghost" data-do="pconf" data-id="${esc(p.id)}"><span class="ms">tune</span>Configure</button>` : '<span class="chip">Editing</span>'}</div></div>`).join('')}
+        <button class="c prc add" data-do="pnew"><span class="ms">person_add</span><b>Add profile</b></button></div>
+      ${form}`;
+  };
+  after.profiles = () => {
+    $('#page').onclick = async ev => {
+      const pf = ev.target.closest('[data-pfp]');
+      if (pf && profEdit) { profEdit.name = ($('#pfName') || {}).value || profEdit.name; profEdit.pfp = pf.dataset.pfp; return render(); }
+      const b = ev.target.closest('[data-do]'); if (!b) return;
+      const d = b.dataset.do, p = PROFS.profiles.find(x => x.id === b.dataset.id);
+      if (d === 'pnew') { profEdit = { name: '', pfp: PROFS.pfps[Math.floor(Math.random() * PROFS.pfps.length)], pinOn: false }; return render(); }
+      if (d === 'pedit') { profEdit = { ...p, pinOn: p.pin_set }; return render(); }
+      if (d === 'pcancel') { profEdit = null; return render(); }
+      if (d === 'pinon') { profEdit.name = $('#pfName').value; profEdit.pinOn = !profEdit.pinOn; return render(); }
+      if (d === 'pswitch') { const r = await AMP.api('/api/profile/switch', { id: p.id }); if (r.ok) toast(`${p.name} is on the TV`); else if (r.pin_required) toast('That profile has a PIN. Switch on the TV or the Remote.'); await loadProfiles(); return render(); }
+      if (d === 'pconf') { setProf(p.id); toast(`Now configuring ${p.name}`); return; }
+      if (d === 'pdel') {
+        if (!confirm(`Delete the profile "${profEdit.name}"? Its layout and preferences are removed.`)) return;
+        const r = await AMP.api('/api/profiles/delete', { id: profEdit.id });
+        if (!r.ok) return toast(r.error || 'Not deleted');
+        profEdit = null; await loadProfiles(); return reload();
+      }
+      if (d === 'psave') {
+        const body = { id: profEdit.id, name: $('#pfName').value.trim(), pfp: profEdit.pfp };
+        if (!profEdit.id) body.copy_from = $('#pfCopy').value;
+        if (!profEdit.pinOn) { if (profEdit.pin_set) body.pin = ''; }
+        else {
+          const v = $('#pfPin').value.trim();
+          if (v) { if (!/^\d{4}$/.test(v)) return toast('The PIN must be 4 digits'); body.pin = v; }
+          else if (!profEdit.pin_set) return toast('Enter a 4-digit PIN');
+        }
+        const r = await AMP.api('/api/profiles', { profile: body });
+        if (!r.ok) return toast(r.error || 'Not saved');
+        toast('Profile saved'); profEdit = null; await loadProfiles(); return render();
+      }
+    };
+  };
+
   // ---- System
   R.system = () => {
     const s = S.settings;
@@ -725,6 +798,9 @@
     applyCfgTheme();
     if (!ses.ok) return showLogin(S.settings.pin_is_default ? 'The PIN is 0000 until you change it on the System page.' : '');
     $('#login').hidden = true; $('#shell').hidden = false;
+    await loadProfiles();
+    if (PROF !== PROFS.active) S = await api('/api/state');
+    $('#profSel').onchange = e => { setProf(e.target.value); toast('Now configuring ' + e.target.selectedOptions[0].textContent.replace(' (on the TV)', '')); };
     SYS = await api('/api/system');
     render();
     loadFeeds();
@@ -732,7 +808,8 @@
     if (!window.__ev) {
       window.__ev = 1;
       AMP.events('config', 'Configuration Dashboard', async m => {
-        if (m.type === 'state' && !document.activeElement.matches('input,select,textarea')) { S = await api('/api/state'); if (!['shortcuts'].includes(page) && !wrapDraft) render(); }
+        if (m.type === 'state' && !document.activeElement.matches('input,select,textarea')) { S = await api('/api/state'); if (!['shortcuts'].includes(page) && !wrapDraft && !profEdit) render(); }
+        if (m.type === 'profile' || (m.type === 'state' && page === 'profiles' && !profEdit)) { await loadProfiles(); drawProfSel(); if (page === 'profiles' && !profEdit) render(); }
         if (m.type === 'devices' && SYS) { SYS.devices = m.devices; if (['system', 'overview'].includes(page)) render(); }
       });
     }

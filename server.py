@@ -33,6 +33,7 @@ import feeds
 import ha
 import launcher
 import netfs
+import profiles
 import vlcengine
 import ipaddress
 import urllib.parse
@@ -166,6 +167,7 @@ def load_state():
     for c in DEFAULT_STATE["home_cards"]:
         if c["id"] not in have:
             STATE["home_cards"].append(copy.deepcopy(c))
+    profiles.ensure(STATE)
     save_state()
 
 
@@ -178,9 +180,11 @@ def save_state():
         STATE["version"] = STATE.get("version", 1)
 
 
-def public_state():
+def public_state(pid=None):
     with _lock:
         s = copy.deepcopy(STATE)
+        prof = copy.deepcopy(profiles.get(STATE, pid))
+    s = profiles.view(s, prof, DEFAULT_STATE["home_cards"])
     s["settings"]["pin_set"] = bool(s["settings"].get("pin"))
     s["settings"]["pin_is_default"] = s["settings"].get("pin") == "0000"
     s["settings"].pop("pin", None)
@@ -233,7 +237,7 @@ def broadcast(msg, role=None):
     data = json.dumps(msg)
     with _clients_lock:
         for c in list(CLIENTS.values()):
-            if role is None or c["role"] == role:
+            if role is None or c["role"] == role or (role == "remote" and c["role"] == "mirror"):
                 c["q"].put(data)
 
 
@@ -241,7 +245,7 @@ def devices():
     with _clients_lock:
         return [
             {"id": cid, "role": c["role"], "name": c["name"], "ip": c["ip"], "since": c["since"]}
-            for cid, c in CLIENTS.items()
+            for cid, c in CLIENTS.items() if c["role"] != "mirror"
         ]
 
 
@@ -280,6 +284,9 @@ def run_command(cmd: dict, source="remote"):
         if live and STATUS.get("app"):
             launcher.type_text(str(value or ""))
         broadcast({"type": "command", "action": "text", "value": value, "from": source})
+        return result
+    if action == "select":  # the Remote's tap-to-select preview moves the TV's highlight
+        broadcast({"type": "command", "action": "select", "value": str(value or "")[:80], "from": source}, role="media")
         return result
     if action in KEY_ACTIONS or action == "page":
         if live and STATUS.get("app") and action in KEY_ACTIONS:
@@ -770,7 +777,10 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/events":
                 return self.serve_events(qs)
             if p == "/api/state":
-                return self.send_json(public_state())
+                return self.send_json(public_state(qs.get("profile", [None])[0]))
+            if p == "/api/profiles":
+                return self.send_json({"ok": True, "active": STATE["active_profile"], "pfps": profiles.PFPS,
+                                       "profiles": [profiles.public(x) for x in STATE["profiles"]]})
             if p == "/api/session":
                 return self.send_json({"ok": self.authed(), "pin_required": bool(STATE["settings"].get("pin"))})
             if p == "/api/system":
@@ -783,7 +793,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "devices": devices()})
             if p == "/api/weather":
                 loc = STATE["settings"]["location"]
-                return self.send_json(feeds.weather(loc.get("lat"), loc.get("lon"), STATE["settings"]["units"]))
+                units = profiles.get(STATE, qs.get("profile", [None])[0]).get("prefs", {}).get("units") or STATE["settings"]["units"]
+                return self.send_json(feeds.weather(loc.get("lat"), loc.get("lon"), units))
             if p == "/api/geocode":
                 return self.send_json(feeds.geocode(qs.get("q", [""])[0]))
             if p == "/api/news":
@@ -939,6 +950,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "token": tok})
             time.sleep(0.6)
             return self.send_json({"ok": False, "error": "Wrong PIN"}, 403)
+        if p == "/api/profile/switch":  # TV or remote: change who is using the TV
+            with _lock:
+                prof = next((x for x in STATE["profiles"] if x["id"] == body.get("id")), None)
+                if not prof:
+                    return self.send_json({"ok": False, "error": "No such profile"}, 404)
+                if not profiles.pin_ok(prof, body.get("pin")):
+                    time.sleep(0.5)
+                    return self.send_json({"ok": False, "error": "Wrong PIN", "pin_required": True}, 403)
+                STATE["active_profile"] = prof["id"]
+            bump()
+            broadcast({"type": "profile", "profile": profiles.public(prof)})
+            return self.send_json({"ok": True, "profile": profiles.public(prof)})
         if p == "/api/command":
             return self.send_json(run_command(body, body.get("from", "remote")))
         if p == "/api/launch":
@@ -949,24 +972,10 @@ class Handler(BaseHTTPRequestHandler):
             STATUS.update({k: v for k, v in body.items() if k in ("page", "focus", "editing")})
             broadcast({"type": "status", "status": STATUS}, role="remote")
             return self.send_json({"ok": True})
-        if p == "/api/layout":  # select+hold edits made on the TV itself
+        if p == "/api/layout":  # select+hold edits made on the TV, the remote, or Configuration (per profile)
             with _lock:
-                if "apps_order" in body:
-                    order = {aid: i for i, aid in enumerate(body["apps_order"])}
-                    STATE["apps"].sort(key=lambda a: order.get(a["id"], 999))
-                for aid, hid in (body.get("apps_hidden") or {}).items():
-                    a = find_app(aid)
-                    if a:
-                        a["hidden"] = bool(hid)
-                for k in ("theme", "dark"):
-                    if k in body:
-                        STATE["settings"][k] = body[k]
-                if "news_sources_off" in body:
-                    STATE["settings"]["news"]["sources_off"] = [str(x) for x in body["news_sources_off"]][:300]
-                if "home_cards" in body:
-                    known = {c["id"] for c in DEFAULT_STATE["home_cards"]}
-                    STATE["home_cards"] = [{"id": c["id"], "hidden": bool(c.get("hidden"))}
-                                           for c in body["home_cards"] if c.get("id") in known]
+                profiles.apply_layout(profiles.get(STATE, body.get("profile")), body,
+                                      {c["id"] for c in DEFAULT_STATE["home_cards"]}, {x["id"] for x in STATE["apps"]})
             bump()
             return self.send_json({"ok": True})
         if p == "/api/ha/service":
@@ -999,7 +1008,13 @@ class Handler(BaseHTTPRequestHandler):
                     pin = str(body["pin"])
                     if pin and not re.fullmatch(r"\d{4,8}", pin):
                         return self.send_json({"ok": False, "error": "PIN must be 4 to 8 digits (or empty for no PIN)."}, 400)
+                prof = profiles.get(STATE, body.get("profile"))
                 for k, v in body.items():
+                    if k in profiles.PREF_KEYS:
+                        prof.setdefault("prefs", {})[k] = v
+                        continue
+                    if k == "news" and isinstance(v, dict) and "sources_off" in v:
+                        prof.setdefault("prefs", {})["sources_off"] = list(v.pop("sources_off") or [])
                     if k in ("weather", "news", "location") and isinstance(v, dict):
                         s[k].update(v)
                     elif k in DEFAULT_STATE["settings"]:
@@ -1011,9 +1026,11 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 cur = find_app(a.get("id", "")) if a.get("id") else None
                 if cur:
-                    for k in ("name", "url", "color", "icon", "hidden"):
+                    for k in ("name", "url", "color", "icon"):
                         if k in a:
                             cur[k] = a[k]
+                    if "hidden" in a:
+                        profiles.apply_layout(profiles.get(STATE, body.get("profile")), {"apps_hidden": {cur["id"]: bool(a["hidden"])}}, set(), set())
                     if cur.get("wrap") and isinstance(a.get("wrap"), dict):
                         for k, v in a["wrap"].items():
                             if k not in ("log", "package", "status"):
@@ -1029,8 +1046,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "app": cur})
         if p == "/api/apps/order":
             with _lock:
-                order = {aid: i for i, aid in enumerate(body.get("order", []))}
-                STATE["apps"].sort(key=lambda a: order.get(a["id"], 999))
+                profiles.apply_layout(profiles.get(STATE, body.get("profile")), {"apps_order": body.get("order", [])}, set(), {x["id"] for x in STATE["apps"]})
             bump()
             return self.send_json({"ok": True})
         if p == "/api/apps/delete":
@@ -1039,7 +1055,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not app:
                     return self.send_json({"ok": False, "error": "no such app"}, 404)
                 if app.get("builtin"):
-                    app["hidden"] = True
+                    profiles.apply_layout(profiles.get(STATE, body.get("profile")), {"apps_hidden": {app["id"]: True}}, set(), set())
                 else:
                     STATE["apps"].remove(app)
             bump()
@@ -1080,6 +1096,35 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(body.get("entities"), dict):
                     h["entities"].update(body["entities"])
                 h["url"] = h["url"].rstrip("/")
+            bump()
+            return self.send_json({"ok": True})
+        if p == "/api/profiles":
+            b = body.get("profile") or {}
+            name = str(b.get("name", "")).strip()[:30]
+            with _lock:
+                prof = next((x for x in STATE["profiles"] if x["id"] == b.get("id")), None) if b.get("id") else None
+                if not prof:
+                    if not name:
+                        return self.send_json({"ok": False, "error": "Give the profile a name."}, 400)
+                    prof = profiles.create(STATE, name, b.get("pfp"), b.get("copy_from"))
+                if name:
+                    prof["name"] = name
+                if b.get("pfp") in profiles.PFPS:
+                    prof["pfp"] = b["pfp"]
+                if "pin" in b:
+                    pin = str(b["pin"] or "")
+                    if pin and not re.fullmatch(r"\d{4}", pin):
+                        return self.send_json({"ok": False, "error": "The PIN must be 4 digits."}, 400)
+                    profiles.set_pin(prof, pin)
+                out = profiles.public(prof)
+            bump()
+            return self.send_json({"ok": True, "profile": out})
+        if p == "/api/profiles/delete":
+            with _lock:
+                if len(STATE["profiles"]) < 2:
+                    return self.send_json({"ok": False, "error": "Keep at least one profile."}, 400)
+                STATE["profiles"] = [x for x in STATE["profiles"] if x["id"] != body.get("id")]
+                profiles.ensure(STATE)
             bump()
             return self.send_json({"ok": True})
         if p == "/api/cams":

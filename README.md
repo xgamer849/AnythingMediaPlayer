@@ -58,6 +58,14 @@ Windows may ask to allow Python through the firewall the first time; allow it on
 Upload an .apk on the App Wrapper page and it becomes a tile on the TV. Windows has no built-in Android runtime any more (Microsoft retired the Windows Subsystem for Android in March 2025), so the media PC needs an emulator: Android Studio's emulator (an Android TV virtual device fits a remote best), BlueStacks 5, LDPlayer 9 or MEmu. `android.py` finds it, starts it if needed, installs the .apk with `adb install`, opens the app, makes the emulator window borderless and full screen, and sends the remote's arrows, OK, Back and text to Android with `adb shell input`. Home returns to the dashboard and leaves the emulator running (minimized) so the next Android app opens fast. Installing and launching happen in Live mode only.
 Limits: apps that need Google Play services or Widevine DRM (Netflix, Disney+, Prime Video…) usually won't play in an emulator; ARM-only apps need ARM translation (BlueStacks, LDPlayer, or an Android 11+ SDK image).
 
+## Profiles and customizing
+
+- **Profiles.** Each person gets a profile with an animated profile picture, an optional 4-digit PIN, and their own colors, color animation, clock and temperature units, card order, app order, hidden items and navbar pages. Apps, Home Assistant, cameras and network settings are shared. Manage profiles on Configuration > Profiles; the profile picker at the top of the Configuration Dashboard chooses which profile your edits apply to.
+- **Switching.** Select the profile bubble at the top right of the Media Dashboard, or use the profile button on the Remote's navbar. Profiles with a PIN ask for it (on-screen keypad on the TV, keypad on the Remote).
+- **Customize menu** (the settings button at the bottom of the TV's navbar): a color wheel, presets with randomize, shades, a color animation bar (hold OK on a color to add it, up to 5, with play, random and cycle length), recents, base theme and dark mode; a profile picture picker; and Layout, where pages other than Home can be removed from the navbar and every hidden card, app, page section and page can be restored.
+- **Select + hold** works on apps, Home cards (select a card's title, like Apps or Top stories) and sections of other pages. Home cards can be moved anywhere, including above the greeting.
+- **Remote.** The remote sits in a card with a floating bubble navbar: Remote, Tap-to-select preview (a live, non-launching view of the TV: tap something to move the TV's selection there, tap it again or press OK to open it), Shortcuts, Keyboard and Profiles.
+
 ## What's stubbed or limited (first version)
 
 - **Preview vs Live.** The default is Preview: launching shows a splash on the TV instead of starting anything. Turn on Live (System page) on the real media PC to start apps, run installers, and send keys/volume to Windows.

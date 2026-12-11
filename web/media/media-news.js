@@ -64,23 +64,23 @@
     return `<div class="npg">
       <div class="nhd an"><div><h1 class="ttl" style="margin:0">News <em class="s">today</em></h1><div class="ttls">${tot} stories from ${sources().length - off().size} sources · updated ${ago(NX.taken)}</div></div>
         <div class="nwhen">${whenChips}</div></div>
-      <div class="c hero nbh an" style="--i:1" tabindex="0" data-f data-k="n-hero" data-act="nread:hero:-1">
+      <div class="c hero nbh an" data-sec="news.breaking" style="--i:1" tabindex="0" data-f data-k="n-hero" data-act="nread:hero:-1">
         <div class="glow"></div><div class="nbimg">${T[heroI] && T[heroI].img ? `<img src="${esc(T[heroI].img)}" alt="">` : ''}</div>
         <div class="nbt"><span class="brk"><i></i>Breaking</span><h3>${esc(T[heroI] ? T[heroI].title : '')}</h3><small>${T[heroI] ? esc(T[heroI].source) + ' · ' + ago(T[heroI].ts) : ''}</small>
         <div class="nbd">${T.map((_, j) => `<i class="${j === heroI ? 'on' : ''}"></i>`).join('')}</div></div>
         <div class="tick"><div class="tk">${[...tl, ...tl].map(i => `<span><b>${esc(i.source)}</b>${esc(i.title)}</span>`).join('')}</div></div></div>
-      <div class="c nvc an" style="--i:2"><h4><span class="dot"></span>Video reports<span class="lvb"><i></i>Breaking</span>
+      <div class="c nvc an" data-sec="news.videos" style="--i:2"><h4><span class="dot"></span>Video reports<span class="lvb"><i></i>Breaking</span>
         <span class="vfil">${[['all', 'All'], ['local', 'Local'], ['national', 'National'], ['global', 'Global']].map(([k, l]) => `<button class="fch${vidFilter === k ? ' on' : ''}" tabindex="0" data-f data-k="vf-${k}" data-act="nvf:${k}">${l}</button>`).join('')}</span></h4>
         ${!V.length ? '<div class="empty">No videos from your sources.</div>' : `<div class="vbox">
           <div class="vmain" tabindex="0" data-f data-k="v-0" data-act="nvid:0"><img src="https://i.ytimg.com/vi/${esc(V[0].id)}/hqdefault.jpg" alt=""><span class="vpl"><span class="ms f">play_arrow</span></span>${brk(V[0]) ? '<span class="vbk">BREAKING</span>' : ''}
             <div class="vcap"><b>${esc(V[0].title)}</b><small>${esc(V[0].channel)} · ${ago(V[0].ts)}</small></div></div>
           <div class="vlist">${V.slice(1, 12).map((v, j) => `<div class="vr" tabindex="0" data-f data-k="v-${j + 1}" data-act="nvid:${j + 1}"><div class="vt"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" loading="lazy" alt="">${brk(v) ? '<i></i>' : ''}</div><div><b>${esc(v.title)}</b><small>${esc(v.channel)} · ${ago(v.ts)}</small></div></div>`).join('')}</div></div>`}</div>
-      <div class="c nst an" style="--i:3"><div class="ntabs">${cats.map(k => { const n = catItems(k).filter(whenOk).length, lab = k === 'saved' ? 'Saved' : NX.cats[k].label.split(' · ')[0];
+      <div class="c nst an" data-sec="news.stories" style="--i:3"><div class="ntabs">${cats.map(k => { const n = catItems(k).filter(whenOk).length, lab = k === 'saved' ? 'Saved' : NX.cats[k].label.split(' · ')[0];
           return `<button class="fch${k === newsCat ? ' on' : ''}" tabindex="0" data-f data-k="nc-${k}" data-act="ncat:${k}"><span class="ms">${NCI[k]}</span>${esc(lab)}<b>${n}</b></button>`; }).join('')}</div>
         <div class="sgrid">${list.length ? list.map((i, j) => `<div class="nc" tabindex="0" data-f data-k="s-${esc(newsCat)}-${j}" data-act="nread:cat:${j}">
           <div class="ncimg${i.img ? '' : ' noimg'}">${i.img ? `<img src="${esc(i.img)}" loading="lazy" alt="" onerror="this.parentElement.classList.add('noimg');this.remove()">` : ''}<span class="ms">${NCI[newsCat] || 'newspaper'}</span><span class="ncs">${esc(i.source)}</span>${SAVED.some(s => s.link === i.link) ? '<span class="ncb"><span class="ms f">bookmark</span></span>' : ''}</div>
           <b>${esc(i.title)}</b><small>${ago(i.ts)}</small></div>`).join('') : `<div class="empty">No ${newsCat === 'saved' ? 'saved' : ''} stories for this time.</div>`}</div></div>
-      <div class="c nlc an" style="--i:4"><h4><span class="dot"></span>${esc((NX.cats.local || { label: 'Local' }).label)}<small>${lc.length} stories</small></h4>
+      <div class="c nlc an" data-sec="news.local" style="--i:4"><h4><span class="dot"></span>${esc((NX.cats.local || { label: 'Local' }).label)}<small>${lc.length} stories</small></h4>
         <div class="llist">${lc.length ? lc.map((i, j) => `<div class="lr" tabindex="0" data-f data-k="l-${j}" data-act="nread:loc:${j}">${i.img ? `<img src="${esc(i.img)}" loading="lazy" alt="">` : '<span class="lri"><span class="ms">location_on</span></span>'}<div><b>${esc(i.title)}</b><small>${esc(i.source)} · ${ago(i.ts)}</small></div></div>`).join('')
           : `<div class="empty">${M.S.settings.location.name || M.S.settings.news.local_query ? 'No local stories for this time.' : 'Set your town in Configuration > Weather &amp; News.'}</div>`}</div></div>
     </div>`;

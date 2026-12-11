@@ -14,11 +14,14 @@
      browser window isn't focused, which is the case while a remote drives it. */
   let CUR = null;
   function cur() { return CUR && CUR.isConnected ? CUR : null; }
+  const MIRROR = new URLSearchParams(location.search).has('mirror');
+  let curT = null;
   function setCur(el, noScroll) {
     if (!el) return;
     if (CUR && CUR !== el) CUR.classList.remove('kf');
     CUR = el;
     el.classList.add('kf');
+    if (!MIRROR && el.dataset.k) { clearTimeout(curT); curT = setTimeout(() => api('/api/status', { page, focus: el.dataset.k }).catch(() => {}), 120); }
     try { el.focus({ preventScroll: true }); } catch {}
     if (!noScroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
   }
@@ -58,7 +61,9 @@
       if (f.thermostats) p.push({ id: 'climate', icon: 'thermostat', label: 'Climate' });
       if (f.music) p.push({ id: 'music', icon: 'music_note', label: 'Music' });
     }
-    return p;
+    const off = new Set((S.settings.pages_hidden || []).filter(x => x !== 'home'));
+    const seen = new Set();
+    return p.filter(x => !off.has(x.id) && !seen.has(x.id) && seen.add(x.id));
   }
   const TITLES = { home: 'Home', apps: 'Apps', weather: 'Weather', news: 'News', cameras: 'Cameras', lights: 'Lights', climate: 'Climate', music: 'Music', files: 'Files', store: 'Google Play' };
 
@@ -94,8 +99,10 @@
   const SPAN = { greeting: 'span2', apps: 'span3', detections: 'span2' };
 
   function card(id, i) {
-    const inner = CARD[id] ? CARD[id]() : '';
     const self = id === 'greeting' || id === 'weather';
+    let inner = CARD[id] ? CARD[id]() : '';
+    /* group cards: their title can be selected, and select+hold on it moves or hides the whole card */
+    if (!self) inner = inner.replace(/^\s*<h4>/, `<h4 class="ch" tabindex="0" data-f data-k="cardh-${id}" data-act="cardsel:${id}">`);
     const act = id === 'weather' ? 'page:weather' : id === 'greeting' ? 'page:news' : '';
     const cls = id === 'greeting' ? 'c hero greet' : id === 'weather' ? 'c wxc' : id === 'news' ? 'c newsc' : 'c';
     return `<div class="card-wrap ${SPAN[id] || ''} an" style="--i:${i}" data-card="${id}" data-hold="card:${id}">
@@ -259,10 +266,10 @@
     },
     cameras() {
       const list = allCams();
-      return `${list.length ? `<h1 class="ttl">Cameras ${HA && HA.demo && haOn('cameras') ? '<span class="demo">DEMO</span>' : ''}</h1><div class="campg">${list.map(c => camTile(c, true)).join('')}</div>` : ''}
-        ${haOn('detections') ? `<div class="sect" style="margin-top:2rem"><span class="ms">frame_person</span>Detections
+      return `${list.length ? `<div data-sec="cameras.cams"><h1 class="ttl">Cameras ${HA && HA.demo && haOn('cameras') ? '<span class="demo">DEMO</span>' : ''}</h1><div class="campg">${list.map(c => camTile(c, true)).join('')}</div></div>` : ''}
+        ${haOn('detections') ? `<div data-sec="cameras.dets"><div class="sect" style="margin-top:2rem"><span class="ms">frame_person</span>Detections
         <span class="fil">${['all', 'person', 'vehicle', 'animal', 'package'].map(k => `<button class="fch${detFilter === k ? ' on' : ''}" tabindex="0" data-f data-k="pdetf-${k}" data-act="detf:${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</span></div>
-        <div class="dets">${detsInner()}</div>` : ''}`;
+        <div class="dets">${detsInner()}</div></div>` : ''}`;
     },
     lights() {
       if (!HA) return '<div class="empty">Loading…</div>';
@@ -303,6 +310,10 @@
     get S() { return S; }, get WX() { return WX; }, get page() { return page; },
     render: (...a) => render(...a), setCur: (...a) => setCur(...a), cur: () => cur(), go: p => go(p),
     closeOverlays: () => closeOverlays(), anyOverlay: () => anyOverlay(), restoreFocus: k => restoreFocus(k),
+    saveLayout: b => saveLayout(b), setHidden: (...a) => setHidden(...a), secName: id => secName(id),
+    pagesAll: () => { const o = S.settings.pages_hidden; S.settings.pages_hidden = []; const r = pages(); S.settings.pages_hidden = o; return r; },
+    reload: async () => { await loadState(); render(); },
+    cardNames: { greeting: 'Greeting', weather: 'Weather', apps: 'Apps', news: 'Top stories', thermostats: 'Thermostats', music: 'Music', detections: 'Detections', cameras: 'Cameras', lights: 'Quick lights' },
   };
 
   // ------------------------------------------------------------------ render
@@ -314,7 +325,10 @@
     $('#crumbSmall').textContent = page === 'home' ? greet() : S.settings.device_name;
     const p = $('#page');
     p.innerHTML = `<div class="pg">${PAGE[page]()}</div>`;
+    const hs = new Set(S.settings.sections_hidden || []);
+    $$('#page [data-sec]').forEach(e => { if (hs.has(e.dataset.sec)) e.outerHTML = ''; else if (!e.dataset.hold) e.dataset.hold = 'sec:' + e.dataset.sec; });
     if (M.after[page]) M.after[page]();
+    drawProfile();
     restoreFocus(k);
     if (move) markLift();
   }
@@ -347,7 +361,7 @@
     page = p;
     closeOverlays();
     render(false);
-    api('/api/status', { page });
+    if (!MIRROR) api('/api/status', { page, focus: cur() ? cur().dataset.k : '' });
   }
 
   // ------------------------------------------------------------------ spatial navigation
@@ -424,6 +438,8 @@
         return pollHA();
       }
       case 'cam': return openCam(x);
+      case 'cardsel': return toast('Hold OK to move or hide this card');
+      case 'profiles': return M.openProfiles && M.openProfiles();
       case 'det': {
         const list = HA.detections.filter(d => detFilter === 'all' || d.kind === detFilter);
         const d = list[+x]; if (d && d.camera) openCam(d.camera, `${d.name} · ${d.kind} · ${ago(d.ts)}`);
@@ -467,10 +483,11 @@
     const h = el && el.closest('[data-hold]');
     if (!h || move) return;
     const [kind, id] = h.dataset.hold.split(':');
-    const name = kind === 'app' ? (S.apps.find(a => a.id === id) || {}).name : { greeting: 'Greeting card', weather: 'Weather card', apps: 'Apps card', news: 'News card', thermostats: 'Thermostats card', music: 'Music card', detections: 'Detections card', cameras: 'Cameras card', lights: 'Lights card' }[id];
+    const name = kind === 'sec' ? secName(id) : kind === 'app' ? (S.apps.find(a => a.id === id) || {}).name : { greeting: 'Greeting card', weather: 'Weather card', apps: 'Apps card', news: 'News card', thermostats: 'Thermostats card', music: 'Music card', detections: 'Detections card', cameras: 'Cameras card', lights: 'Lights card' }[id];
     holdTarget = { kind, id, name, k: el.dataset.k };
     $('#holdTitle').textContent = name || id;
     $('#holdHideLbl').textContent = 'Hide';
+    $('#holdMenu [data-hold="move"]').hidden = kind === 'sec';
     $$('#holdMenu [data-hold]').forEach(b => b.dataset.act = 'hold:' + b.dataset.hold);
     $('#holdMenu').hidden = false;
     setCur($('#holdMenu [data-f]'));
@@ -480,7 +497,7 @@
     const t = holdTarget;
     if (!t) return;
     if (x === 'cancel') return restoreFocus(t.k);
-    if (x === 'hide') { setHidden(t.kind, t.id, true); toast(`${t.name} hidden. Show it again from Dashboard settings.`); return; }
+    if (x === 'hide') { setHidden(t.kind, t.id, true); toast(`${t.name} hidden. Restore it from Customize > Layout.`); return; }
     if (x === 'move') {
       if (t.kind === 'app' && page === 'home' && $(`[data-card="apps"]`) == null) return;
       move = { kind: t.kind, id: t.id };
@@ -530,7 +547,17 @@
     toast('Saved');
   }
   function setHidden(kind, id, hidden) {
-    if (kind === 'app') {
+    if (kind === 'sec') {
+      const set = new Set(S.settings.sections_hidden || []);
+      hidden ? set.add(id) : set.delete(id);
+      S.settings.sections_hidden = [...set];
+      saveLayout({ sections_hidden: S.settings.sections_hidden });
+    } else if (kind === 'page') {
+      const set = new Set(S.settings.pages_hidden || []);
+      hidden ? set.add(id) : set.delete(id);
+      S.settings.pages_hidden = [...set];
+      saveLayout({ pages_hidden: S.settings.pages_hidden });
+    } else if (kind === 'app') {
       const a = S.apps.find(a => a.id === id); if (a) a.hidden = hidden;
       saveLayout({ apps_hidden: { [id]: hidden } });
     } else {
@@ -540,6 +567,10 @@
     render(false);
     if (!$('#drawer').hidden) openDrawer();
   }
+  const SEC_NAMES = { 'weather.hero': 'Weather · Now', 'weather.hours': 'Weather · Next hours', 'weather.days': 'Weather · 7-day forecast',
+    'news.breaking': 'News · Breaking', 'news.videos': 'News · Video reports', 'news.stories': 'News · Stories', 'news.local': 'News · Local',
+    'cameras.cams': 'Cameras · Cameras', 'cameras.dets': 'Cameras · Detections', 'files.smb': 'Files · Network folders', 'files.dlna': 'Files · Media servers' };
+  const secName = id => SEC_NAMES[id] || id;
   const saveLayout = body => api('/api/layout', body);
 
   // ------------------------------------------------------------------ overlays
@@ -574,6 +605,7 @@
     if (!direct) camTimer = setInterval(() => { const im = $('#camBig'); if (im) im.src = camSrc(ent, 2); else clearInterval(camTimer); }, 2000);
   }
   function openDrawer() {
+    if (M.openCustom) return M.openCustom();
     const hidC = S.home_cards.filter(c => c.hidden);
     const hidA = S.apps.filter(a => a.hidden);
     const NAMES = { greeting: 'Greeting', weather: 'Weather', apps: 'Apps', news: 'News', thermostats: 'Thermostats', music: 'Music', detections: 'Detections', cameras: 'Cameras', lights: 'Lights' };
@@ -621,6 +653,11 @@
       case 'home': return home();
       case 'menu': return anyOverlay() ? closeOverlays() : openDrawer();
       case 'page': return go(value);
+      case 'select': {
+        const el = $(`[data-k="${CSS.escape(String(value || ''))}"]`);
+        if (el) { if (anyOverlay() && !el.closest('.sheet,.modal,.drawer,.player,.iview')) closeOverlays(); setCur(el); }
+        return;
+      }
       case 'text': {
         const el = cur();
         if (el && el.tagName === 'INPUT') el.value += value;
@@ -631,6 +668,7 @@
 
   let enterT = null, enterHeld = false;
   document.addEventListener('keydown', e => {
+    if (MIRROR) return;
     const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Escape: 'back', Backspace: 'back', BrowserBack: 'back', Home: 'home', ContextMenu: 'menu' };
     if (e.target.tagName === 'INPUT' && !map[e.key]?.match(/up|down|back/)) return;
     if (map[e.key]) { e.preventDefault(); return handle(map[e.key]); }
@@ -651,6 +689,7 @@
   // mouse / touch: tap = OK, press and hold = select+hold menu
   let pT = null, pHeld = false;
   document.addEventListener('pointerdown', e => {
+    if (MIRROR) return;
     document.body.classList.remove('nocur');
     const el = e.target.closest('[data-f]');
     pHeld = false;
@@ -660,6 +699,15 @@
   document.addEventListener('pointerup', () => clearTimeout(pT));
   document.addEventListener('pointermove', () => document.body.classList.remove('nocur'));
   document.addEventListener('click', e => {
+    if (MIRROR) {
+      e.preventDefault();
+      const el = e.target.closest('[data-f]');
+      if (!el || !el.dataset.k) return;
+      const action = cur() === el ? { action: 'ok' } : { action: 'select', value: el.dataset.k };
+      setCur(el, true);
+      api('/api/command', { ...action, from: 'preview' });
+      return;
+    }
     if (pHeld) { pHeld = false; return; }
     const el = e.target.closest('[data-f]');
     if (!el) return;
@@ -671,8 +719,19 @@
   $('#launch').addEventListener('click', () => back());
 
   // ------------------------------------------------------------------ live events
-  AMP.events('media', 'Media Dashboard', async m => {
+  AMP.events(MIRROR ? 'mirror' : 'media', MIRROR ? 'Remote preview' : 'Media Dashboard', async m => {
+    if (MIRROR) {
+      if (!S) return;
+      const st = m.status || (m.type === 'hello' && m.status);
+      if (st && (m.type === 'status' || m.type === 'hello')) {
+        if (st.page && st.page !== page && (PAGE[st.page])) { page = st.page; closeOverlays(); render(false); }
+        if (st.focus) { const el = $(`[data-k="${CSS.escape(st.focus)}"]`); if (el && el !== cur()) setCur(el); }
+        return;
+      }
+      if (m.type === 'command' || m.type === 'launch' || m.type === 'closed') return;
+    }
     if (m.type === 'command') return handle(m.action, m.value);
+    if (m.type === 'profile') { toast(`Hi, ${m.profile.name}`); return; }
     if (m.type === 'launch') { const a = S.apps.find(x => x.id === m.app); if (a) showLaunch(a, m.mode, m.message); return; }
     if (m.type === 'closed') { if (!$('#launch').hidden) hideLaunch(); return; }
     if (m.type === 'devices') {
@@ -689,6 +748,15 @@
       if (!anyOverlay()) render();
     }
   });
+
+  function drawProfile() {
+    const el = $('#profPill');
+    if (!el || !S || !S.profile) return;
+    const key = S.profile.id + S.profile.pfp + S.profile.name;
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    el.innerHTML = `${AMP.pfpHTML(S.profile.pfp)}<span>${esc(S.profile.name)}</span>`;
+  }
 
   // ------------------------------------------------------------------ timers
   async function pollHA() { if (!S.ha.enabled) return; await loadHA(); if (!anyOverlay() && !move) refreshSlots(); }
@@ -713,11 +781,15 @@
   // ------------------------------------------------------------------ boot
   (async () => {
     await loadState();
+    if (MIRROR && S.status && PAGE[S.status.page]) page = S.status.page;   // the preview opens on the page the TV shows
     render(false);
+    if (MIRROR && S.status && S.status.focus) { const el = $(`[data-k="${CSS.escape(S.status.focus)}"]`); if (el) setCur(el, true); }
     tick();
     api('/api/system').then(r => { SYS = r; });
     await Promise.all([loadWeather(), loadNews('TOP'), loadHA()]);
     tick();
+    const fk = cur() && cur().dataset.k;
     render();
+    if (MIRROR && fk) { const el = $(`[data-k="${CSS.escape(fk)}"]`); if (el) setCur(el, true); }
   })();
 })();

@@ -55,7 +55,7 @@
     const hrs = WX.hourly.slice(0, 10);
     return `<div class="wxhead an"><h1 class="ttl" style="margin:0">Weather <em class="s">forecast</em></h1><div class="ttls">${esc(M.S.settings.location.name)} · Open-Meteo${WX.nws ? ' + National Weather Service rain chance' : ''}</div></div>
       <div class="wxtop">
-        <div class="c hero wxh an" style="--i:1;background:${wxc(cc)[1]}">${wxBg(cc)}<div class="glow"></div>
+        <div class="c hero wxh an" data-sec="weather.hero" style="--i:1;background:${wxc(cc)[1]}">${wxBg(cc)}<div class="glow"></div>
           <div class="wxnow"><span class="ms f" style="color:${wxc(cc)[0]}">${w.icon}</span><div><div class="t"><span data-count="${Math.round(c.temperature_2m)}">${Math.round(c.temperature_2m)}</span>${WX.units}</div><div class="d">${w.text} · feels like ${Math.round(c.apparent_temperature)}°</div></div></div>
           <div class="wxmeta">
             <div class="st"><span class="ms">arrow_upward</span>${Math.round(d0.hi)}° <span class="ms">arrow_downward</span>${Math.round(d0.lo)}°</div>
@@ -64,10 +64,10 @@
             <div class="st"><span class="ms">water_drop</span>${d0.pop ?? 0}% rain</div>
             <div class="st"><span class="ms">wb_sunny</span>UV ${Math.round(c.uv_index ?? d0.uv ?? 0)}</div>
             <div class="st"><span class="ms">wb_twilight</span>${tm(d0.sunrise)} · ${tm(d0.sunset)}</div></div></div>
-        <div class="c pgc an" style="--i:2"><h4><span class="dot"></span>Next hours</h4>
+        <div class="c pgc an" data-sec="weather.hours" style="--i:2"><h4><span class="dot"></span>Next hours</h4>
           <div class="nhrs">${hrs.map(x => { const ww = wx(x.code, x.day); return `<div><span>${hr(x.time)}</span><span class="ms f">${ww.icon}</span><b>${Math.round(x.temp)}°</b><small><span class="ms">${x.pop ? 'water_drop' : 'cloud'}</span>${x.pop ?? 0}%</small></div>`; }).join('')}</div></div>
       </div>
-      <div class="c pgc an wfc" style="--i:3"><h4><span class="dot"></span>${WX.daily.length}-day forecast<small>select a day for its details</small></h4>
+      <div class="c pgc an wfc" data-sec="weather.days" style="--i:3"><h4><span class="dot"></span>${WX.daily.length}-day forecast<small>select a day for its details</small></h4>
         <div class="dcs">${WX.daily.map((d, i) => { const k = cond(d.code); return `<div class="dcd${i === wxDay ? ' on' : ''}" style="background:${wxc(k)[1]};--d:${i * 70}ms" tabindex="0" data-f data-k="wxd-${i}" data-act="wxday:${i}">
           <div class="dbg">${wxBg(k)}</div><span class="dn">${i ? new Date(d.date + 'T12:00').toLocaleDateString([], { weekday: 'long' }) : 'Today'}</span>
           <span class="ms f di" style="color:${wxc(k)[0]}">${wx(d.code).icon}</span><span class="dt"><b>${Math.round(d.hi)}°</b><small>${Math.round(d.lo)}°</small></span>

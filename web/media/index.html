@@ -18,6 +18,7 @@
       <div class="r">
         <span class="pill" id="wxPill" tabindex="0" data-f data-act="page:weather"><span class="ms">partly_cloudy_day</span><span>--</span></span>
         <span class="pill" id="remPill" tabindex="0" data-f data-act="settings"><span class="ms">settings_remote</span><span>No remotes</span></span>
+        <span class="pill prof" id="profPill" tabindex="0" data-f data-k="top-prof" data-act="profiles"></span>
         <span class="clock" id="clock">--:--</span>
       </div>
     </header>
@@ -57,9 +58,11 @@
 <!-- settings drawer -->
 <div class="drawer" id="drawer" hidden><div class="d-card c" id="dCard"></div></div>
 
+<script>if (new URLSearchParams(location.search).has('mirror')) document.documentElement.classList.add('mirror');</script>
 <script src="/shared/core.js"></script>
 <script src="/media/media.js"></script>
 <script src="/media/media-weather.js"></script>
 <script src="/media/media-news.js"></script>
 <script src="/media/media-files.js"></script>
+<script src="/media/media-custom.js"></script>
 </body></html>
