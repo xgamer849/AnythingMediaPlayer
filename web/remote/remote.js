@@ -68,7 +68,22 @@
     if (s.action === 'page') return send('page', s.target);
     return send(s.target);
   }
+  // Move / Hide: the TV reports its menu and move mode, and this sheet offers the same choices by tap
+  function renderEditing(st) {
+    const v = (st && st.editing) || '';
+    const [mode, kind, ...rest] = v.split(':');
+    $('#ed').hidden = !mode;
+    if (!mode) return;
+    $('#edN').textContent = rest.join(':');
+    $('#edT').textContent = mode === 'move' ? 'Move it with the arrows, then Done' : 'Options';
+    $('#edMenu').hidden = mode !== 'menu';
+    $('#edMove').hidden = mode !== 'move';
+    $('[data-ed="hold-move"]').hidden = kind === 'sec';
+  }
+  $$('#ed [data-ed]').forEach(b => b.addEventListener('click', async () => { await send('select', b.dataset.ed); send('ok'); }));
+  $$('#ed [data-mv]').forEach(b => b.addEventListener('click', () => send(b.dataset.mv)));
   function renderStatus(st) {
+    renderEditing(st);
     const running = st && st.app;
     $('#nowIc').textContent = running ? 'play_circle' : 'home';
     $('#nowT').textContent = running ? st.app_name : ({ home: 'Home', apps: 'Apps', weather: 'Weather', news: 'News', cameras: 'Cameras', lights: 'Lights', climate: 'Climate', music: 'Music', store: 'Google Play' }[st && st.page] || 'Home');

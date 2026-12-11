@@ -67,7 +67,7 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .pvw{position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#000;box-shadow:inset 0 0 0 1px var(--line)}
 .pvw iframe{position:absolute;left:0;top:0;width:1280px;height:720px;border:0;transform-origin:0 0}
 .pvh{font-size:12px;color:var(--tx3);text-align:center;margin:10px 0 4px}
-.pvk{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
+.pvk{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:10px}
 .pvk .k{height:46px}
 .profs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .prb{border:0;background:var(--card2);color:var(--tx);border-radius:20px;padding:14px 6px;display:grid;justify-items:center;gap:8px;font:600 13px Inter;cursor:pointer}
@@ -77,6 +77,16 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .pinpad button{height:54px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:600 20px Inter;cursor:pointer}
 .vt{font-size:12px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;margin:0 0 12px;display:flex;align-items:center}
 .vt a{margin-left:auto;color:var(--a2);text-decoration:none;text-transform:none;letter-spacing:0}
+/* Move / Hide sheet that mirrors the TV's menu */
+.ed{position:fixed;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:436px;margin:0 auto;z-index:30;padding:16px!important;border-radius:24px!important;background:color-mix(in oklab,var(--card) 92%,#000)!important;box-shadow:0 20px 50px -10px rgba(0,0,0,.7);animation:edin .2s}
+@keyframes edin{from{transform:translateY(20px);opacity:0}}
+.ed[hidden]{display:none}
+.ed .et{font-size:12px;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.ed .en{font-size:17px;font-weight:600;margin:2px 0 12px}
+.ed .eb{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ed .mv{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(3,56px);gap:6px;justify-content:center}
+.ed .mv .k{height:56px}
+.ed .mv .ok{background:var(--a2);color:#fff;border:0}
 /* widget mode: just shortcuts + small pad, for a home-screen widget web view */
 .w .now,.w .nav,.w .hd .r,.w [data-v=keyboard],.w [data-v=preview],.w [data-v=profiles]{display:none!important}
 .w .view[data-v=remote],.w .view[data-v=shortcuts]{display:block!important}
@@ -122,11 +132,12 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
     <div class="view" data-v="preview" hidden>
       <div class="vt">Tap to select on the TV</div>
       <div class="pvw" id="pvw"></div>
-      <div class="pvh">Tap anything to move the TV's selection there. Tap the selected item again, or OK, to open it on the TV.</div>
+      <div class="pvh">Tap anything to move the TV's selection there. Tap it again, or OK, to open it on the TV. <span class="ms" style="font-size:14px;vertical-align:-2px">more_horiz</span> opens Move / Hide for the selected item.</div>
       <div class="pvk">
         <button class="k" data-a="back"><span class="ms">arrow_back</span></button>
         <button class="k" data-a="home"><span class="ms">home</span></button>
         <button class="k" data-a="ok" data-hold="ok_hold" style="background:var(--a2);color:#fff;border:0">OK</button>
+        <button class="k" data-a="ok_hold" title="Options: Move / Hide the selected item"><span class="ms">more_horiz</span></button>
         <button class="k" data-a="vol_down" data-repeat><span class="ms">volume_down</span></button>
         <button class="k" data-a="vol_up" data-repeat><span class="ms">volume_up</span></button>
       </div>
@@ -146,6 +157,20 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
       <div class="vt">Who's watching? <a href="/config#profiles">Manage</a></div>
       <div id="profs"></div>
     </div>
+  </div>
+</div>
+
+<div class="c ed" id="ed" hidden>
+  <div class="et" id="edT">Options</div><div class="en" id="edN"></div>
+  <div class="eb" id="edMenu">
+    <button class="k" data-ed="hold-move"><span class="ms">open_with</span>Move</button>
+    <button class="k" data-ed="hold-hide"><span class="ms">visibility_off</span>Hide</button>
+    <button class="k" data-ed="hold-cancel"><span class="ms">close</span>Cancel</button>
+  </div>
+  <div class="mv" id="edMove" hidden>
+    <span></span><button class="k" data-mv="up"><span class="ms">keyboard_arrow_up</span></button><span></span>
+    <button class="k" data-mv="left"><span class="ms">keyboard_arrow_left</span></button><button class="k ok" data-mv="ok">Done</button><button class="k" data-mv="right"><span class="ms">keyboard_arrow_right</span></button>
+    <span></span><button class="k" data-mv="down"><span class="ms">keyboard_arrow_down</span></button><span></span>
   </div>
 </div>
 

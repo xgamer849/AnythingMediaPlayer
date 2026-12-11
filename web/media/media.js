@@ -491,10 +491,20 @@
     $$('#holdMenu [data-hold]').forEach(b => b.dataset.act = 'hold:' + b.dataset.hold);
     $('#holdMenu').hidden = false;
     setCur($('#holdMenu [data-f]'));
+    editing('menu', name || id, kind);
+  }
+  /* tell the Remote that the Move / Hide menu or move mode is up, so it can show matching buttons */
+  let editNow = '';
+  function editing(mode, name, kind) {
+    const v = mode ? `${mode}:${kind === 'sec' ? 'sec' : 'item'}:${name || ''}` : '';
+    if (MIRROR || v === editNow) return;
+    editNow = v;
+    api('/api/status', { editing: v }).catch(() => {});
   }
   function holdAction(x) {
     $('#holdMenu').hidden = true;
     const t = holdTarget;
+    editing('');
     if (!t) return;
     if (x === 'cancel') return restoreFocus(t.k);
     if (x === 'hide') { setHidden(t.kind, t.id, true); toast(`${t.name} hidden. Restore it from Customize > Layout.`); return; }
@@ -504,6 +514,7 @@
       $('#moveBar').hidden = false;
       restoreFocus(t.k);
       markLift();
+      editing('move', t.name, t.kind);
     }
   }
   function markLift() {
@@ -541,6 +552,7 @@
   }
   function endMove() {
     move = null;
+    editing('');
     $('#moveBar').hidden = true;
     markLift();
     saveLayout({ apps_order: S.apps.map(a => a.id), home_cards: S.home_cards });
@@ -577,6 +589,7 @@
   function closeOverlays() {
     const big = $('#camBig'); if (big) big.src = '';  // stops a live MJPEG feed
     M.closers.forEach(f => f());
+    if (!$('#holdMenu').hidden) editing('');
     $('#modal').hidden = true; $('#drawer').hidden = true; $('#holdMenu').hidden = true;
     clearInterval(camTimer);
   }
@@ -627,7 +640,7 @@
   function back() {
     if (!$('#launch').hidden) { api('/api/close', {}); hideLaunch(); return; }
     if (move) return endMove();
-    if (anyOverlay()) { closeOverlays(); restoreFocus(holdTarget && holdTarget.k); return; }
+    if (anyOverlay()) { const wasHold = !$('#holdMenu').hidden; closeOverlays(); if (wasHold) editing(''); restoreFocus(holdTarget && holdTarget.k); return; }
     if (page !== 'home') return go('home');
     const first = $('#page [data-f]'); if (first) setCur(first);
   }
@@ -698,16 +711,31 @@
   });
   document.addEventListener('pointerup', () => clearTimeout(pT));
   document.addEventListener('pointermove', () => document.body.classList.remove('nocur'));
-  document.addEventListener('click', e => {
-    if (MIRROR) {
-      e.preventDefault();
+  /* preview: a long press on an item selects it on the TV and opens Move / Hide there */
+  let mHoldT = null, mHeld = false;
+  if (MIRROR) {
+    const holdOn = el => { mHeld = true; setCur(el, true); api('/api/command', { action: 'select', value: el.dataset.k, from: 'preview' }).then(() => api('/api/command', { action: 'ok_hold', from: 'preview' })); };
+    document.addEventListener('pointerdown', e => {
+      const el = e.target.closest('[data-f]'); mHeld = false; clearTimeout(mHoldT);
+      if (el && el.dataset.k) mHoldT = setTimeout(() => holdOn(el), 550);
+    }, true);
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => document.addEventListener(t, () => clearTimeout(mHoldT), true));
+    document.addEventListener('contextmenu', e => { e.preventDefault(); const el = e.target.closest('[data-f]'); if (el && el.dataset.k && !mHeld) { clearTimeout(mHoldT); holdOn(el); } }, true);
+  }
+  /* in the preview every click is captured here first, so nothing on the page acts by itself */
+  if (MIRROR) document.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    {
+      if (mHeld) { mHeld = false; return; }
       const el = e.target.closest('[data-f]');
       if (!el || !el.dataset.k) return;
       const action = cur() === el ? { action: 'ok' } : { action: 'select', value: el.dataset.k };
       setCur(el, true);
       api('/api/command', { ...action, from: 'preview' });
-      return;
     }
+  }, true);
+  document.addEventListener('click', e => {
+    if (MIRROR) return;
     if (pHeld) { pHeld = false; return; }
     const el = e.target.closest('[data-f]');
     if (!el) return;
@@ -781,6 +809,7 @@
   // ------------------------------------------------------------------ boot
   (async () => {
     await loadState();
+    if (!MIRROR && S.status && S.status.editing) api('/api/status', { editing: '' });
     if (MIRROR && S.status && PAGE[S.status.page]) page = S.status.page;   // the preview opens on the page the TV shows
     render(false);
     if (MIRROR && S.status && S.status.focus) { const el = $(`[data-k="${CSS.escape(S.status.focus)}"]`); if (el) setCur(el, true); }
