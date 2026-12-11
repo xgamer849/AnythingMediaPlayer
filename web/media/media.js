@@ -700,7 +700,12 @@
       case 'ok_hold': return hold(cur());
       case 'back': return back();
       case 'home': return home();
-      case 'menu': return anyOverlay() ? closeOverlays() : openDrawer();
+      case 'menu': {   // Menu = the selection's context menu (Move / Hide); with nothing that has one, the Customize menu
+        if (anyOverlay()) { if (!$('#holdMenu').hidden) { closeOverlays(); restoreFocus(holdTarget && holdTarget.k); return; } return closeOverlays(); }
+        const c = cur();
+        if (c && c.closest('#page') && c.closest('[data-hold]')) return hold(c);
+        return openDrawer();
+      }
       case 'page': return go(value);
       case 'pointer': case 'click': case 'scroll': return pad(action, value || {});
       case 'select': {
