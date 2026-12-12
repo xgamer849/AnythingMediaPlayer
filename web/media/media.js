@@ -285,6 +285,7 @@
         <div class="appsgrid">${vis.map(a => appTile(a, 'apps')).join('')}
         <div class="tilew" tabindex="0" data-f data-k="apps-add" data-act="page:store"><div class="addtile"><div><span class="ms">add_circle</span>Add from the App Store</div></div><div class="nm">Add apps</div></div></div>
         ${haAppsCard()}
+        ${M.extraApps ? M.extraApps() : ''}
         ${hid.length ? `<div class="sect"><span class="ms">visibility_off</span>Hidden apps · press OK to show again</div>
         <div class="appsgrid">${hid.map(a => `<div class="tilew" tabindex="0" data-f data-k="hid-${esc(a.id)}" data-act="unhide:app:${esc(a.id)}">${tileHTML(a)}<div class="nm">${esc(a.name)}</div></div>`).join('')}</div>` : ''}`;
     },
@@ -576,7 +577,7 @@
   /* tell the Remote that the Move / Hide menu or move mode is up, so it can show matching buttons */
   let editNow = '';
   /* YouTube clones that can be the default YouTube app (trailers and casts go to it) */
-  function isYouTubeApp(a) { return !!a && /youtube|smarttube|supertube|newpipe|revanced|nyx|tubular|libretube|grayjay|vanced/i.test(`${a.name} ${a.package || ''} ${a.id}`); }
+  function isYouTubeApp(a) { return !!a && /youtube|smarttube|supertube|newpipe|revanced|nyx|tubular|libretube|grayjay|vanced/i.test(`${a.name} ${(a.wrap || {}).android_package || ''} ${a.id}`); }
   M.isYouTubeApp = isYouTubeApp;
   function editing(mode, name, kind) {
     const v = mode ? `${mode}:${kind || 'item'}:${name || ''}` : '';
@@ -699,7 +700,7 @@
     if (on) loadHA();
     render(false); restoreFocus('haa-' + id);
   }
-  const SEC_NAMES = { 'apps.ha': 'Apps · Home Assistant', 'weather.hero': 'Weather · Now', 'weather.hours': 'Weather · Next hours', 'weather.days': 'Weather · 7-day forecast',
+  const SEC_NAMES = { 'apps.yt': 'Apps · YouTube apps', 'apps.ha': 'Apps · Home Assistant', 'weather.hero': 'Weather · Now', 'weather.hours': 'Weather · Next hours', 'weather.days': 'Weather · 7-day forecast',
     'news.breaking': 'News · Breaking', 'news.videos': 'News · Video reports', 'news.stories': 'News · Stories', 'news.local': 'News · Local',
     'cameras.cams': 'Cameras · Cameras', 'cameras.dets': 'Cameras · Detections', 'files.smb': 'Files · Network folders', 'files.dlna': 'Files · Media servers' };
   const secName = id => SEC_NAMES[id] || id;
@@ -944,6 +945,7 @@
       $('#remPill span:last-child').textContent = remotes ? `${remotes} connected` : 'No remotes';
       return;
     }
+    if (m.type === 'ytapps') { if (M.onYtApps) M.onYtApps(); return; }
     if (m.type === 'appstore') {
       toast(m.message);
       if (page === 'store') loadWStore();

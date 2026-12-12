@@ -31,6 +31,7 @@ import android
 import appstore
 import adblock
 import cams
+import ytapps
 import cast
 import discover
 import display
@@ -360,11 +361,12 @@ def play_youtube(video_id):
     if not app or not live:
         return {"ok": True, "mode": "inline"}
     url = f"https://www.youtube.com/watch?v={video_id}"
-    if app.get("type") == "android" and app.get("package"):
+    pkg = (app.get("wrap") or {}).get("android_package") or (app.get("wrap") or {}).get("apk_package")
+    if (app.get("wrap") or {}).get("install_mode") == "android" and pkg:
         r = launch_app(app["id"])  # brings the emulator and the app to the front
         if r.get("ok"):
             try:
-                r = android.open_url(STATE["settings"], app["package"], url)
+                r = android.open_url(STATE["settings"], pkg, url)
             except Exception as e:  # noqa: BLE001
                 r = {"ok": False, "error": str(e)}
         return {"ok": True, "mode": "app", "message": f"Playing in {app['name']}"} if r.get("ok") else {"ok": True, "mode": "inline"}
@@ -958,6 +960,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": True, "view": view, "src": src, "mc_key": bool(key), **r})
                 except Exception as e:  # noqa: BLE001
                     return self.send_json({"ok": False, "error": f"Couldn't reach JustWatch ({e})"})
+            if p == "/api/ytapps":  # YouTube apps store (official GitHub releases)
+                names = {a["name"].lower() for a in STATE["apps"]}
+                return self.send_json({"ok": True, "apps": ytapps.listing(names), "youtube_app": STATE["settings"].get("youtube_app", "")})
             if p == "/api/weather":
                 loc = STATE["settings"]["location"]
                 units = profiles.get(STATE, qs.get("profile", [None])[0]).get("prefs", {}).get("units") or STATE["settings"]["units"]
@@ -1205,6 +1210,8 @@ class Handler(BaseHTTPRequestHandler):
                 s["youtube_app"] = "" if s.get("youtube_app") == aid else aid
             save_state(); bump()
             return self.send_json({"ok": True, "youtube_app": s["youtube_app"]})
+        if p == "/api/ytapps/install":
+            return self.send_json(ytapps.install(str(body.get("id", "")), PACKAGES, create_wrapped, lambda: broadcast({"type": "ytapps"})))
         if p == "/api/discover/trailer":  # trailers play in the default YouTube app when one is set, else on the dashboard
             return self.send_json(play_youtube(str(body.get("id", ""))))
         if p == "/api/ha/apps":  # add or remove a Home Assistant app (needs a linked Home Assistant server)
