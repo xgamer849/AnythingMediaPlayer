@@ -798,8 +798,10 @@
     };
   };
 
+  let ADB = null;
   R.system = () => {
     const s = S.settings;
+    if (!ADB) api('/api/adblock', {}).then(r => { if (r.ok) { ADB = r; if (page === 'system') render(); } });
     const ips = SYS ? SYS.ips : [];
     return `<h1 class="ttl">System</h1>
       <div class="grid g2" style="align-items:start">
@@ -809,6 +811,12 @@
         <label class="f">Kiosk browser for streaming apps</label>
         <select id="brw"><option value="">Automatic (${SYS && SYS.browsers[0] ? esc(SYS.browsers[0].name) : 'none found'})</option>${(SYS ? SYS.browsers : []).map(b => `<option value="${esc(b.path)}" ${b.path === s.browser_path ? 'selected' : ''}>${esc(b.name)} · ${esc(b.path)}</option>`).join('')}</select>
         <p class="muted" style="font-size:12px">Brave is preferred (built-in ad blocking). To add it to the media PC, run <span class="code" style="display:inline">tools\\install-browser.ps1</span>.</p></div>
+      <div class="c" id="adbCard"><h4><span class="dot"></span>Ad blocking${tg((s.adblock || {}).on, 'data-do="adb" style="margin-left:auto"')}</h4>
+        <p class="muted" style="font-size:13px;line-height:1.5">Blocks ad and tracking domains for everything on the media PC (browser, Windows apps and Android apps). It can't remove ads YouTube serves with the video; use SmartTube or ReVanced YouTube for those.</p>
+        ${ADB ? ADB.engines.map(e => `<div class="row"><span class="ms">${ADB.engine === e.id ? 'radio_button_checked' : 'radio_button_unchecked'}</span><div class="mt"><b>${esc(e.name)} ${e.id === 'adguard' ? '<span class="tag">recommended</span>' : ''} ${e.installed ? `<span class="tag">${esc(e.version)}</span>` : ''}</b><small style="white-space:normal">${esc(e.about)}</small><small>${esc(e.repo)}</small></div>
+          ${ADB.engine === e.id ? '<span class="muted" style="font-size:12px">In use</span>' : `<button class="btn ghost sm" data-do="adbeng" data-id="${e.id}">Use</button>`}
+          <button class="btn ghost sm" data-do="adbinst" data-id="${e.id}" title="Download from the official GitHub release and check its checksum">${e.installed ? 'Update' : 'Install'}</button></div>`).join('') : '<p class="muted">Loading…</p>'}
+        ${ADB && ADB.running && ADB.engine === 'adguard' ? '<p class="muted" style="font-size:12px">AdGuard Home\'s own page: http://127.0.0.1:3053 on the media PC.</p>' : ''}</div>
       <div class="c"><h4><span class="dot"></span>Configuration PIN</h4>
         <p class="muted" style="font-size:13px">${s.pin_is_default ? '<b>The PIN is still the default 0000.</b> Change it so others on your network can\'t change settings.' : s.pin_set ? 'A PIN protects this dashboard.' : 'No PIN: anyone on your network can change settings.'}</p>
         <div style="display:flex;gap:8px"><input id="newPin" inputmode="numeric" maxlength="8" placeholder="New PIN (4 to 8 digits)"><button class="btn" data-do="pin">Save</button></div>
@@ -827,6 +835,9 @@
         await saveSettings({ launch_mode: m.dataset.m }); return reload();
       }
       const b = e.target.closest('[data-do]'); if (!b) return;
+      if (b.dataset.do === 'adb') { const r = await api('/api/adblock/toggle', { on: !(S.settings.adblock || {}).on }); toast(r.ok ? r.message : r.error || 'Not changed', 6000); ADB = null; return reload(); }
+      if (b.dataset.do === 'adbeng') { const r = await api('/api/adblock/engine', { engine: b.dataset.id }); toast(r.ok ? r.message : r.error || 'Not changed', 6000); ADB = null; return reload(); }
+      if (b.dataset.do === 'adbinst') { b.disabled = true; b.textContent = 'Downloading…'; const r = await api('/api/adblock/install', { engine: b.dataset.id }); toast(r.ok ? `Installed ${r.version}` : r.error || 'Failed', 6000); ADB = null; return render(); }
       if (b.dataset.do === 'pin') { const r = await saveSettings({ pin: $('#newPin').value.trim() }, 'PIN changed'); if (r.ok) reload(); }
       if (b.dataset.do === 'nopin' && confirm('Remove the PIN? Anyone on your network could change settings.')) { await saveSettings({ pin: '' }, 'PIN removed'); reload(); }
       if (b.dataset.do === 'logout') { await api('/api/logout', {}); AMP.setToken(''); location.reload(); }

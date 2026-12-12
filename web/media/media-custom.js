@@ -63,6 +63,7 @@
         <div class="d-row">Base theme<span class="sp"></span>${[['mint', '#2bb59a'], ['coral', '#ff8a7a'], ['blue', '#4f8cff'], ['violet', '#9a7bff']].map(([t, c]) => `<button class="sw${s.theme === t && !s.accent ? ' on' : ''}" style="background:${c}" tabindex="0" data-f data-k="th-${t}" data-act="cztheme:${t}"></button>`).join('')}</div>
         <div class="d-row">Dark mode<span class="sp"></span><button class="tg${s.dark ? ' on' : ''}" tabindex="0" data-f data-k="dark" data-act="czdark"><i></i></button></div>
         <div class="d-row">24-hour clock<span class="sp"></span><button class="tg${s.clock_24h ? ' on' : ''}" tabindex="0" data-f data-k="h24" data-act="czh24"><i></i></button></div>
+        <div class="d-row">Block ads<span class="sp"></span><button class="tg${(S().settings.adblock || {}).on ? ' on' : ''}" tabindex="0" data-f data-k="adb" data-act="czadb"><i></i></button></div>
         <div class="d-row">Temperature<span class="sp"></span><button class="fch${s.units !== 'celsius' ? ' on' : ''}" tabindex="0" data-f data-k="u-f" data-act="czunits:fahrenheit">°F</button><button class="fch${s.units === 'celsius' ? ' on' : ''}" tabindex="0" data-f data-k="u-c" data-act="czunits:celsius">°C</button></div>
       </div>`;
   }
@@ -145,6 +146,12 @@
     czdel: i => { const a = anim(); const s = stops()[+i]; a.stops = a.stops.filter(x => x !== s); if (a.stops.length < 2 && !a.rand) a.on = false; setAnim(a); openCustom('cz-play'); },
     cztheme: t => { P().theme = t; P().accent = ''; const a = anim(); a.on = false; apply(); save({ theme: t, accent: '', anim: a }); openCustom('th-' + t); },
     czdark: () => { P().dark = !P().dark; document.body._accKey = null; apply(); save({ dark: P().dark }); openCustom('dark'); },
+    czadb: async () => {
+      const ab = S().settings.adblock || (S().settings.adblock = {});
+      const r = await api('/api/adblock/toggle', { on: !ab.on });
+      if (!r.ok) return toast(r.error || 'Not changed', 6000);
+      ab.on = !ab.on; toast(r.message); openCustom('adb');
+    },
     czh24: () => { P().clock_24h = !P().clock_24h; save({ clock_24h: P().clock_24h }); openCustom('h24'); },
     czunits: u => { P().units = u; save({ units: u }); openCustom('u-' + u[0]); },
     czpfp: id => { const pr = S().profile; pr.pfp = id; save({ pfp: id }); const el = $('#profPill'); el.dataset.key = pr.id + id + pr.name; el.innerHTML = `${pfpHTML(id)}<span>${esc(pr.name)}</span>`; openCustom('pfp-' + id); },

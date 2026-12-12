@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import android
 import appstore
+import adblock
 import cams
 import display
 import feeds
@@ -72,9 +73,10 @@ DEFAULT_STATE = {
         "dark": True,
         "pin": "0000",
         "launch_mode": "simulate",  # simulate | live
-        "ha_apps": [],
+        "ha_apps": [],  # Home Assistant apps added from the Apps page: music, protect, climate, lights
         "av_video": "",  # output profile id from display.py ("" = leave Windows as it is)
-        "av_audio": "",  # Home Assistant apps added from the Apps page: music, protect, climate, lights
+        "av_audio": "",
+        "adblock": {"engine": "adguard", "on": False, "prev_dns": []},  # see adblock.py
         "browser_path": "",
         "clock_24h": False,
         "android": {"runtime": "", "avd": ""},
@@ -1045,6 +1047,12 @@ class Handler(BaseHTTPRequestHandler):
             STATUS.update({k: v for k, v in body.items() if k in ("page", "focus", "editing", "overlay")})
             broadcast({"type": "status", "status": STATUS}, role="remote")
             return self.send_json({"ok": True})
+        if p == "/api/adblock/toggle":  # the TV's switch (and Configuration's)
+            live = s["launch_mode"] == "live" and launcher.LIVE_CAPABLE
+            with _lock:
+                r = adblock.set_on(s["adblock"], bool(body.get("on")), live)
+            save_state(); bump()
+            return self.send_json(r)
         if p == "/api/ha/apps":  # add or remove a Home Assistant app (needs a linked Home Assistant server)
             aid, on = str(body.get("id", "")), bool(body.get("on"))
             if aid not in ("music", "protect", "climate", "lights"):
@@ -1089,6 +1097,19 @@ class Handler(BaseHTTPRequestHandler):
         # ----- Configuration Dashboard only
         if self.need_auth():
             return
+        if p == "/api/adblock":  # Configuration: engines, versions, which one is in use
+            return self.send_json({"ok": True, **adblock.status(s["adblock"])})
+        if p == "/api/adblock/engine":
+            live = s["launch_mode"] == "live" and launcher.LIVE_CAPABLE
+            with _lock:
+                r = adblock.switch(s["adblock"], str(body.get("engine", "")), live)
+            save_state(); bump()
+            return self.send_json(r)
+        if p == "/api/adblock/install":  # fetch or update an engine from its official GitHub release
+            eng = str(body.get("engine", ""))
+            if eng not in adblock.ENGINES:
+                return self.send_json({"ok": False, "error": "Unknown ad blocker"}, 400)
+            return self.send_json(adblock.install(eng))
         if p == "/api/display/scan":  # what this PC's GPU, ports and displays can do, and the profiles
             info = display.scan()
             info["audio_profiles"] = display.audio_list()
@@ -1311,6 +1332,7 @@ def main():
     args = ap.parse_args()
     load_state()
     threading.Thread(target=appstore_sync, daemon=True).start()
+    threading.Thread(target=lambda: adblock.boot(STATE["settings"]["adblock"], STATE["settings"]["launch_mode"] == "live" and launcher.LIVE_CAPABLE), daemon=True).start()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     srv.daemon_threads = True
     print(f"Anything Media Player {VERSION}")
