@@ -27,6 +27,16 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .hd .r{margin-left:auto;display:flex;gap:8px}
 .ib{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--tx2);display:grid;place-items:center;cursor:pointer;text-decoration:none}
 .now{display:flex;align-items:center;gap:12px;padding:12px 14px!important;border-radius:20px!important}
+.now.casting{background:color-mix(in oklab,var(--a) 30%,var(--card))!important;border-color:color-mix(in oklab,var(--a) 50%,transparent)!important}
+.now.casting .ic{background:var(--a);color:#fff}
+.now>div:nth-child(2){flex:1;min-width:0}.now b,.now small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cstop{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:18px;border:0;background:#e5484d;color:#fff;font:600 13px Inter,sans-serif;cursor:pointer;flex:none}
+.cstop[hidden]{display:none}
+.cs .csr{display:flex;gap:8px;margin-bottom:10px}.cs input{flex:1;min-width:0;height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--tx);padding:0 14px;font:500 15px Inter,sans-serif}
+.cs .csr .k{width:56px;flex:none}
+.cs .csf{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-bottom:10px;cursor:pointer}
+.cs .csh{display:block;color:var(--tx3);font-size:12px;line-height:1.45;margin:2px 2px 12px}
+.cs #castClose{width:100%}
 .now .ic{width:38px;height:38px;border-radius:12px;background:var(--a3);color:var(--a);display:grid;place-items:center}
 .now b{font-size:14px}.now small{display:block;font-size:12px;color:var(--tx3)}
 .now .x{margin-left:auto}
@@ -162,11 +172,12 @@ body:not(.w) .prb .pfp{font-size:clamp(22px,4.5vh,38px)}
   <div class="hd">
     <div class="lg"><span class="ms f">settings_remote</span></div>
     <div><b id="dev">Media PC</b><small><i id="dot"></i><span id="conn">Connecting…</span></small></div>
-    <div class="r"><button class="pf" id="pfBtn" title="Switch user"></button><a class="ib" href="/config" title="Configuration Dashboard"><span class="ms">tune</span></a></div>
+    <div class="r"><button class="ib" id="castBtn" title="Cast to the TV"><span class="ms">cast</span></button><button class="pf" id="pfBtn" title="Switch user"></button><a class="ib" href="/config" title="Configuration Dashboard"><span class="ms">tune</span></a></div>
   </div>
 
   <div class="c now" id="now"><div class="ic"><span class="ms f" id="nowIc">home</span></div><div><b id="nowT">Home</b><small id="nowS">Media Dashboard</small></div>
-    <button class="ib x" id="closeApp" hidden title="Close app"><span class="ms">close</span></button></div>
+    <button class="ib x" id="closeApp" hidden title="Close app"><span class="ms">close</span></button>
+    <button class="cstop" id="castStop" hidden><span class="ms">stop_circle</span><span id="castStopL">Stop</span></button></div>
 
   <div class="c mainc">
     <div class="view" data-v="remote">
@@ -223,10 +234,19 @@ body:not(.w) .prb .pfp{font-size:clamp(22px,4.5vh,38px)}
   </div>
 </div>
 
+<div class="c ed cs" id="castSheet" hidden>
+  <div class="et">Cast to the TV</div><div class="en">Send a YouTube link, a video, a song or a photo</div>
+  <div class="csr"><input id="castUrl" placeholder="Paste a YouTube or media link" inputmode="url" autocomplete="off"><button class="k ok" id="castGo"><span class="ms">cast</span></button></div>
+  <label class="k csf"><span class="ms">perm_media</span>Pick a photo, video or song<input type="file" id="castFile" accept="video/*,audio/*,image/*" hidden></label>
+  <small class="csh">The TV asks before it plays anything. On Android you can also share straight to Anything Remote from YouTube, Photos and other apps.</small>
+  <button class="k" id="castClose"><span class="ms">close</span>Close</button>
+</div>
+
 <div class="c ed" id="ed" hidden>
   <div class="et" id="edT">Options</div><div class="en" id="edN"></div>
   <div class="eb" id="edMenu">
     <button class="k" data-ed="hold-move"><span class="ms">open_with</span>Move</button>
+    <button class="k" data-ed="hold-ytdefault" id="edYt"><span class="ms">smart_display</span><span id="edYtL">Default YouTube</span></button>
     <button class="k" data-ed="hold-resize" id="edResize"><span class="ms">aspect_ratio</span>Resize</button>
     <button class="k" data-ed="hold-hide"><span class="ms">visibility_off</span>Hide</button>
     <button class="k" data-ed="hold-cancel"><span class="ms">close</span>Cancel</button>

@@ -31,6 +31,7 @@ import android
 import appstore
 import adblock
 import cams
+import cast
 import discover
 import display
 import feeds
@@ -153,7 +154,43 @@ _lock = threading.RLock()
 STATE: dict = {}
 SESSIONS: dict[str, float] = {}
 SESSION_TTL = 7 * 24 * 3600
-STATUS = {"page": "home", "app": None, "app_name": None, "since": time.time()}
+STATUS = {"page": "home", "app": None, "app_name": None, "since": time.time(), "cast": {"pending": None, "active": None}}
+CAST_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "casts")
+
+
+def _cast_changed():
+    STATUS["cast"] = CASTS.public()
+    broadcast({"type": "status", "status": STATUS})
+
+
+CASTS = cast.Casts(_cast_changed)
+
+
+def cast_request(url="", text="", title="", sender=""):
+    url = url or cast.find_url(text)
+    kind, payload = cast.classify(url)
+    if not kind:
+        return {"ok": False, "error": payload}
+    c = CASTS.request(kind, payload, title or ("" if kind == "youtube" else os.path.basename(urlparse(url).path)), sender)
+    return {"ok": True, "cast": c}
+
+
+def cast_answer(cid, accept):
+    c = CASTS.answer(cid, accept)
+    if c and c["kind"] == "youtube":
+        r = play_youtube(c["video"])
+        if r.get("mode") == "app":
+            c["mode"] = "app"
+            c["app_name"] = r.get("message", "")
+            _cast_changed()
+    return {"ok": True, "cast": c}
+
+
+def cast_stop(cid=None):
+    a = CASTS.active
+    if a and a.get("mode") == "app" and STATUS.get("app"):
+        close_app()
+    return {"ok": CASTS.stop(cid)}
 
 
 def _merge_defaults(dst, src):
@@ -657,6 +694,9 @@ def manifest():
             {"src": "/shared/icon.svg", "sizes": "any", "type": "image/svg+xml"},
         ],
         "shortcuts": sc,
+        "share_target": {"action": "/share", "method": "POST", "enctype": "multipart/form-data",
+                         "params": {"title": "title", "text": "text", "url": "url",
+                                    "files": [{"name": "media", "accept": ["video/*", "audio/*", "image/*"]}]}},
     }
 
 
@@ -878,6 +918,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.serve_events(qs)
             if p == "/api/state":
                 return self.send_json(public_state(qs.get("profile", [None])[0]))
+            if p.startswith("/casts/"):
+                fn = os.path.basename(p)
+                full = os.path.join(CAST_DIR, fn)
+                if not re.fullmatch(r"[0-9a-f]{16}\.\w+", fn) or not os.path.isfile(full):
+                    return self.send_json({"ok": False, "error": "not found"}, 404)
+                with open(full, "rb") as f:
+                    return self.send_file(f, os.path.getsize(full), mimetypes.guess_type(full)[0] or "application/octet-stream")
             if p == "/api/profiles":
                 return self.send_json({"ok": True, "active": STATE["active_profile"], "pfps": profiles.PFPS,
                                        "profiles": [profiles.public(x) for x in STATE["profiles"]]})
@@ -1027,6 +1074,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         u = urlparse(self.path)
+        if u.path == "/api/cast/upload":  # a photo, song or video picked in the Remote's Cast sheet
+            q = parse_qs(u.query)
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > 2 * 1024**3:
+                return self.send_json({"ok": False, "error": "File is empty or larger than 2 GB."}, 400)
+            name = os.path.basename(q.get("name", ["file"])[0])
+            if not cast.kind_of_name(name):
+                self.rfile.read(n)
+                return self.send_json({"ok": False, "error": "Cast a video, song or photo."}, 400)
+            data = self.rfile.read(n)
+            fn, kind = cast.save_upload(CAST_DIR, name, data)
+            c = CASTS.request(kind, {"src": "/casts/" + fn}, os.path.splitext(name)[0], q.get("from", [""])[0])
+            return self.send_json({"ok": True, "cast": c})
         if u.path != "/api/upload":
             return self.send_json({"ok": False, "error": "not found"}, 404)
         if self.need_auth():
@@ -1054,6 +1114,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = urlparse(self.path).path
+        if p == "/share":  # Android share sheet -> Anything Remote (Web Share Target)
+            return self.share_target()
         try:
             body = self.read_json()
         except ValueError:
@@ -1062,6 +1124,34 @@ class Handler(BaseHTTPRequestHandler):
             return self.route_post(p, body)
         except Exception as e:  # noqa: BLE001
             return self.send_json({"ok": False, "error": str(e)}, 500)
+
+    def share_target(self):
+        import email.parser
+        import email.policy
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 2 * 1024**3:
+            return self.send_json({"ok": False, "error": "Nothing shared, or larger than 2 GB."}, 400)
+        raw = self.rfile.read(n)
+        msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+            b"Content-Type: " + (self.headers.get("Content-Type") or "").encode() + b"\r\n\r\n" + raw)
+        fields, r = {}, {"ok": False, "error": "Nothing to cast."}
+        for part in msg.iter_parts() if msg.is_multipart() else []:
+            nm, fn = part.get_param("name", header="content-disposition"), part.get_filename()
+            data = part.get_payload(decode=True) or b""
+            if fn and data:
+                saved, kind = cast.save_upload(CAST_DIR, fn, data)
+                if saved:
+                    r = {"ok": True, "cast": CASTS.request(kind, {"src": "/casts/" + saved}, os.path.splitext(fn)[0], "Shared from a phone")}
+                    break
+            elif nm:
+                fields[nm] = data.decode("utf-8", "replace")
+        if not r["ok"] and (fields.get("url") or fields.get("text")):
+            r = cast_request(fields.get("url", ""), fields.get("text", ""), fields.get("title", ""), "Shared from a phone")
+        from urllib.parse import quote
+        self.send_response(303)
+        self.send_header("Location", "/remote?cast=" + ("sent" if r["ok"] else quote(r.get("error", "failed"))))
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def route_post(self, p, body):
         s = STATE["settings"]
@@ -1101,6 +1191,20 @@ class Handler(BaseHTTPRequestHandler):
                 r = adblock.set_on(s["adblock"], bool(body.get("on")), live)
             save_state(); bump()
             return self.send_json(r)
+        if p == "/api/cast":  # cast a link to the TV (asks on the TV first)
+            return self.send_json(cast_request(str(body.get("url", "")), str(body.get("text", "")), str(body.get("title", "")), str(body.get("from", ""))[:60]))
+        if p == "/api/cast/answer":
+            return self.send_json(cast_answer(str(body.get("id", "")), bool(body.get("accept"))))
+        if p == "/api/cast/stop":
+            return self.send_json(cast_stop(body.get("id")))
+        if p == "/api/youtube-default":  # an app's context menu: the default YouTube app
+            aid = str(body.get("id", ""))
+            if aid and not find_app(aid):
+                return self.send_json({"ok": False, "error": "No such app"}, 404)
+            with _lock:
+                s["youtube_app"] = "" if s.get("youtube_app") == aid else aid
+            save_state(); bump()
+            return self.send_json({"ok": True, "youtube_app": s["youtube_app"]})
         if p == "/api/discover/trailer":  # trailers play in the default YouTube app when one is set, else on the dashboard
             return self.send_json(play_youtube(str(body.get("id", ""))))
         if p == "/api/ha/apps":  # add or remove a Home Assistant app (needs a linked Home Assistant server)

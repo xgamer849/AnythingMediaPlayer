@@ -129,6 +129,8 @@
     $('#edMove').hidden = mode !== 'move' && mode !== 'resize';
     $('[data-ed="hold-move"]').hidden = kind === 'sec';
     $('#edResize').hidden = kind !== 'card';
+    $('#edYt').hidden = !/^ytapp/.test(kind);
+    $('#edYtL').textContent = kind === 'ytapp-on' ? 'Not default YouTube' : 'Default YouTube';
   }
   $$('#ed [data-ed]').forEach(b => b.addEventListener('click', async () => { await send('select', b.dataset.ed); send('ok'); }));
   $$('#ed [data-mv]').forEach(b => b.addEventListener('click', () => send(b.dataset.mv)));
@@ -139,7 +141,41 @@
     $('#nowT').textContent = running ? st.app_name : ({ home: 'Home', apps: 'Apps', weather: 'Weather', news: 'News', cameras: 'Cameras', lights: 'Lights', climate: 'Climate', music: 'Music', store: 'Google Play' }[st && st.page] || 'Home');
     $('#nowS').textContent = running ? (st.mode === 'live' ? 'Running on the TV' : 'Running on the TV (preview)') : 'Media Dashboard';
     $('#closeApp').hidden = !running;
+    renderCast(st && st.cast);
   }
+  // ---- casting: banner while a cast is waiting or playing, with a way to stop it
+  function renderCast(c) {
+    const a = c && c.active, p = c && c.pending, now = $('#now');
+    now.classList.toggle('casting', !!(a || p));
+    $('#castStop').hidden = !(a || p);
+    if (!a && !p) return;
+    $('#closeApp').hidden = true;
+    $('#nowIc').textContent = 'cast';
+    $('#nowT').textContent = a ? `Casting: ${a.title}` : `Waiting for the TV: ${p.title}`;
+    $('#nowS').textContent = a ? `From ${a.from}${a.mode === 'app' ? ' · in the YouTube app' : ''}` : 'Accept it on the TV, or from the preview';
+    $('#castStopL').textContent = a ? 'Stop' : 'Cancel';
+    $('#castStop').onclick = () => api('/api/cast/stop', { id: (a || p).id });
+  }
+  const devName = () => localStorage.getItem('ampRemoteName') || (/iPhone|iPad/.test(navigator.userAgent) ? 'An iPhone' : /Android/.test(navigator.userAgent) ? 'An Android phone' : 'A device on your network');
+  $('#castBtn').onclick = () => { $('#castSheet').hidden = false; $('#castUrl').focus(); };
+  $('#castClose').onclick = () => { $('#castSheet').hidden = true; };
+  async function castLink() {
+    const url = $('#castUrl').value.trim(); if (!url) return;
+    const r = await api('/api/cast', { url, text: url, from: devName() });
+    if (!r.ok) return toast(r.error || 'Couldn\'t cast that');
+    $('#castUrl').value = ''; $('#castSheet').hidden = true; toast('Sent. Accept it on the TV.');
+  }
+  $('#castGo').onclick = castLink;
+  $('#castUrl').addEventListener('keydown', e => { if (e.key === 'Enter') castLink(); });
+  $('#castFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    toast('Sending ' + f.name + '…');
+    const r = await fetch(`/api/cast/upload?name=${encodeURIComponent(f.name)}&from=${encodeURIComponent(devName())}`, { method: 'PUT', body: f }).then(r => r.json()).catch(() => ({ ok: false }));
+    e.target.value = '';
+    if (!r.ok) return toast(r.error || 'Upload failed');
+    $('#castSheet').hidden = true; toast('Sent. Accept it on the TV.');
+  };
+  if (qs.get('cast')) { const v = qs.get('cast'); toast(v === 'sent' ? 'Sent to the TV. Accept it there.' : v, 5000); history.replaceState(null, '', '/remote'); }
 
   // ---- views: remote, tap-to-select preview, shortcuts, keyboard, profiles
   let view = localStorage.getItem('ampRemoteView') || 'remote';

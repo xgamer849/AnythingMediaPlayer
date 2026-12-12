@@ -368,7 +368,7 @@
 
   /* hooks for the page modules (weather, news, files) loaded after this file */
   const M = window.AMPM = {
-    PAGE, CARD, acts: {}, keys: [], overlays: [], closers: [], after: {}, mirrorOv: [], mirrorStatus: [],
+    PAGE, CARD, acts: {}, keys: [], overlays: [], closers: [], after: {}, mirrorOv: [], mirrorStatus: [], statusHooks: [],
     get S() { return S; }, get WX() { return WX; }, get page() { return page; },
     render: (...a) => render(...a), setCur: (...a) => setCur(...a), cur: () => cur(), go: p => go(p),
     closeOverlays: () => closeOverlays(), anyOverlay: () => anyOverlay(), restoreFocus: k => restoreFocus(k),
@@ -558,20 +558,26 @@
     const h = el && el.closest('[data-hold]');
     if (!h || move) return;
     const [kind, id] = h.dataset.hold.split(':');
-    const name = kind === 'sec' ? secName(id) : kind === 'app' ? (S.apps.find(a => a.id === id) || {}).name : { greeting: 'Greeting card', weather: 'Weather card', apps: 'Apps card', news: 'News card', thermostats: 'Thermostats card', music: 'Music card', detections: 'Detections card', cameras: 'Cameras card', lights: 'Lights card' }[id];
+    const name = kind === 'sec' ? secName(id) : kind === 'app' ? (S.apps.find(a => a.id === id) || {}).name : { greeting: 'Greeting card', weather: 'Weather card', apps: 'Apps card', discover: 'Discover card', news: 'News card', thermostats: 'Thermostats card', music: 'Music card', detections: 'Detections card', cameras: 'Cameras card', lights: 'Lights card' }[id];
     holdTarget = { kind, id, name, k: el.dataset.k };
     $('#holdTitle').textContent = name || id;
     $('#holdHideLbl').textContent = 'Hide';
     $('#holdMenu [data-hold="move"]').hidden = kind === 'sec';
     $('#holdMenu [data-hold="resize"]').hidden = kind !== 'card' || page !== 'home';
+    const yt = kind === 'app' && isYouTubeApp(S.apps.find(a => a.id === id));
+    $('#holdMenu [data-hold="ytdefault"]').hidden = !yt;
+    $('#holdYtLbl').textContent = S.settings.youtube_app === id ? 'Stop being the default YouTube app' : 'Make default YouTube app';
     $$('#holdMenu [data-hold]').forEach(b => b.dataset.act = 'hold:' + b.dataset.hold);
     $('#holdMenu').hidden = false;
-    editing('menu', name || id, kind);
+    editing('menu', name || id, yt ? (S.settings.youtube_app === id ? 'ytapp-on' : 'ytapp') : kind);
     overlay('hold');
     setCur($('#holdMenu [data-f]'));
   }
   /* tell the Remote that the Move / Hide menu or move mode is up, so it can show matching buttons */
   let editNow = '';
+  /* YouTube clones that can be the default YouTube app (trailers and casts go to it) */
+  function isYouTubeApp(a) { return !!a && /youtube|smarttube|supertube|newpipe|revanced|nyx|tubular|libretube|grayjay|vanced/i.test(`${a.name} ${a.package || ''} ${a.id}`); }
+  M.isYouTubeApp = isYouTubeApp;
   function editing(mode, name, kind) {
     const v = mode ? `${mode}:${kind || 'item'}:${name || ''}` : '';
     if (MIRROR || v === editNow) return;
@@ -586,6 +592,15 @@
     if (x === 'cancel') return restoreFocus(t.k);
     if (x === 'hide') { setHidden(t.kind, t.id, true); toast(`${t.name} hidden. Restore it from Customize > Layout.`); return; }
     if (x === 'resize') return startResize(t);
+    if (x === 'ytdefault') {
+      api('/api/youtube-default', { id: t.id }).then(r => {
+        if (!r.ok) return toast(r.error || 'Not changed');
+        S.settings.youtube_app = r.youtube_app;
+        const a = S.apps.find(a => a.id === t.id) || {};
+        toast(r.youtube_app ? `${a.name} is now the default YouTube app.${/smarttube/i.test(a.name + (a.package || '')) ? ' To cast from the YouTube app on a phone, open SmartTube settings and pick Link with TV code.' : ' YouTube links and trailers you cast open in it.'}` : `${a.name} is no longer the default YouTube app`, 8000);
+      });
+      return restoreFocus(t.k);
+    }
     if (x === 'move') {
       if (t.kind === 'app' && page === 'home' && $(`[data-card="apps"]`) == null) return;
       move = { kind: t.kind, id: t.id };
@@ -899,6 +914,7 @@
 
   // ------------------------------------------------------------------ live events
   AMP.events(MIRROR ? 'mirror' : 'media', MIRROR ? 'Remote preview' : 'Media Dashboard', async m => {
+    if ((m.type === 'status' || m.type === 'hello') && m.status) M.statusHooks.forEach(f => f(m.status));
     if (MIRROR) {
       if (!S) return;
       const st = m.status || (m.type === 'hello' && m.status);
