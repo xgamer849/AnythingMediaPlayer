@@ -80,7 +80,7 @@ Limits: apps that need Google Play services or Widevine DRM (Netflix, Disney+, P
 ## What's stubbed or limited (first version)
 
 - **Preview vs Live.** The default is Preview: launching shows a splash on the TV instead of starting anything. Turn on Live (System page) on the real media PC to start apps, run installers, and send keys/volume to Windows.
-- **Streaming apps** open their websites in a Chromium-family browser in kiosk mode. No browser binary is bundled; `tools\install-browser.ps1` installs Brave via winget.
+- **Streaming apps** open their websites in a hidden, always-ready app window of a Chromium-family browser (no tabs or address bar), which appears full screen at once and hides again when the app closes, keeping sign-ins. No browser binary is bundled; `tools\install-browser.ps1` installs Brave via winget.
 - **Google Play.** Windows can't run the Play Store (Microsoft retired its Android subsystem), so catalog apps open their web versions. Android-only apps are marked; their .apk can be installed through the App Wrapper (needs an Android emulator on the media PC, see below).
 - **Native widgets.** No native Android/iOS app yet. Widgets are the installable web remote, home-screen shortcuts, the Scriptable widget, and HTTP calls for Apple Shortcuts / HTTP Shortcuts.
 - **App Wrapper** window handling is best-effort Win32 (borderless + topmost + closing `#32770` dialogs and owned windows). Apps with their own launchers or UAC prompts may need the "window title contains" option or manual steps.

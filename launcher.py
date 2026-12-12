@@ -56,6 +56,8 @@ def launch(app, settings, root):
     if app["type"] in ("stream", "browser"):
         exe = _browser(settings)
         profile = os.path.join(root, "data", "browser-profile")
+        if _open_warm("kiosk", app, exe, profile, app.get("url") or "about:blank"):
+            return f"Opened {app['name']}."
         cmd = [exe, "--kiosk", app.get("url") or "about:blank", f"--user-data-dir={profile}", "--no-first-run",
                "--no-default-browser-check", "--disable-features=Translate,MediaRouter", "--disable-session-crashed-bubble",
                "--autoplay-policy=no-user-gesture-required", "--disable-infobars"]
@@ -86,6 +88,8 @@ def launch(app, settings, root):
         if n.get("web"):  # a web app in its own full-screen Edge app window (Edge plays DRM video)
             edge = next((b["path"] for b in find_browsers() if b["name"] == "Edge"), None) or _browser(settings)
             profile = os.path.join(root, "data", "webapps-profile")
+            if _open_warm("edge", app, edge, profile, n["web"]):
+                return f"Opened {app['name']}."
             subprocess.Popen([edge, f"--app={n['web']}", f"--user-data-dir={profile}", "--start-fullscreen", "--no-first-run",
                               "--no-default-browser-check", "--disable-features=Translate", "--autoplay-policy=no-user-gesture-required"])
         elif n.get("aumid"):
@@ -129,7 +133,37 @@ class _EmuProc:
         return None
 
 
+def _open_warm(key, app, exe, profile, url):
+    """Show a web app in the parked browser window (instant, no browser window flashing up)."""
+    if not LIVE_CAPABLE:
+        return False
+    import warmweb
+    try:
+        if warmweb.open_url(key, exe, profile, url):
+            _running.update(proc=None, app=app, stop=None, warm=key, error=None)
+            return True
+    except Exception as e:  # noqa: BLE001
+        _running["error"] = f"Fast start unavailable ({e}); using a new browser window."
+    return False
+
+
+def prewarm(settings, root):
+    """Live mode: start the parked browser now so the first app opens instantly too."""
+    if not LIVE_CAPABLE:
+        return
+    import warmweb
+    try:
+        warmweb.start("kiosk", _browser(settings), os.path.join(root, "data", "browser-profile"))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def close_running():
+    if _running.get("warm"):
+        import warmweb
+        warmweb.park(_running["warm"])
+        _running.update(proc=None, app=None, stop=None, warm=None)
+        return
     if _running.get("native"):
         if _running.get("stop"):
             _running["stop"].set()
@@ -203,7 +237,7 @@ if LIVE_CAPABLE:
     GWL_STYLE, GWL_EXSTYLE = -16, -20
     WS_CAPTION, WS_THICKFRAME, WS_MINIMIZE, WS_MAXIMIZE, WS_SYSMENU = 0x00C00000, 0x00040000, 0x20000000, 0x01000000, 0x00080000
     WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_EX_CLIENTEDGE, WS_EX_STATICEDGE = 0x1, 0x100, 0x200, 0x20000
-    HWND_TOPMOST = -1
+    HWND_TOPMOST = wintypes.HWND(-1)  # pointer-sized: a plain -1 is passed as 32 bits and SetWindowPos rejects it
     SWP_FRAMECHANGED, SWP_SHOWWINDOW = 0x0020, 0x0040
     WM_CLOSE = 0x0010
     MONITOR_DEFAULTTONEAREST = 2

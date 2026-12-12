@@ -1309,6 +1309,8 @@ class Handler(BaseHTTPRequestHandler):
                     elif k in DEFAULT_STATE["settings"]:
                         s[k] = v
             bump()
+            if body.get("launch_mode") == "live" or "browser_path" in body:  # start the hidden app window now so apps open instantly
+                threading.Thread(target=launcher.prewarm, args=(s, ROOT), daemon=True).start()
             return self.send_json({"ok": True})
         if p == "/api/apps":
             a = body.get("app") or {}
@@ -1493,6 +1495,8 @@ def main():
     args = ap.parse_args()
     load_state()
     threading.Thread(target=appstore_sync, daemon=True).start()
+    if STATE["settings"]["launch_mode"] == "live":
+        threading.Thread(target=launcher.prewarm, args=(STATE["settings"], ROOT), daemon=True).start()
     threading.Thread(target=lambda: adblock.boot(STATE["settings"]["adblock"], STATE["settings"]["launch_mode"] == "live" and launcher.LIVE_CAPABLE), daemon=True).start()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     srv.daemon_threads = True
