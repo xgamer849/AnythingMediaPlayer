@@ -45,7 +45,10 @@
     if (!S.ha.enabled) { HA = null; return; }
     HA = await api('/api/ha/data').catch(() => null);
   }
-  const haOn = f => S && S.ha.enabled && S.ha.features[f] && HA && HA.ok !== false;
+  /* Home Assistant cards only show once their app is added from the Apps page (and a server is linked) */
+  const HA_APP = { thermostats: 'climate', lights: 'lights', music: 'music', detections: 'protect', cameras: 'protect' };
+  const haInstalled = f => !HA_APP[f] || (S.settings.ha_apps || []).includes(HA_APP[f]);
+  const haOn = f => S && S.ha.enabled && S.ha.features[f] && haInstalled(f) && HA && HA.ok !== false;
 
   // ------------------------------------------------------------------ pages
   function pages() {
@@ -55,11 +58,11 @@
     if (allCams().length) p.push({ id: 'cameras', icon: 'videocam', label: 'Cameras' });
     p.push({ id: 'files', icon: 'folder_open', label: 'Files' });
     if (S.ha.enabled) {
-      const f = S.ha.features;
-      if (f.detections && !allCams().length) p.push({ id: 'cameras', icon: 'videocam', label: 'Cameras' });
-      if (f.lights) p.push({ id: 'lights', icon: 'lightbulb', label: 'Lights' });
-      if (f.thermostats) p.push({ id: 'climate', icon: 'thermostat', label: 'Climate' });
-      if (f.music) p.push({ id: 'music', icon: 'music_note', label: 'Music' });
+      const f = S.ha.features, on = x => f[x] && haInstalled(x);
+      if (on('detections') && !allCams().length) p.push({ id: 'cameras', icon: 'videocam', label: 'Cameras' });
+      if (on('lights')) p.push({ id: 'lights', icon: 'lightbulb', label: 'Lights' });
+      if (on('thermostats')) p.push({ id: 'climate', icon: 'thermostat', label: 'Climate' });
+      if (on('music')) p.push({ id: 'music', icon: 'music_note', label: 'Music' });
     }
     const off = new Set((S.settings.pages_hidden || []).filter(x => x !== 'home'));
     const seen = new Set();
@@ -280,6 +283,7 @@
       return `<h1 class="ttl">Your <em class="s">apps</em></h1>
         <div class="appsgrid">${vis.map(a => appTile(a, 'apps')).join('')}
         <div class="tilew" tabindex="0" data-f data-k="apps-add" data-act="page:store"><div class="addtile"><div><span class="ms">add_circle</span>Add from the App Store</div></div><div class="nm">Add apps</div></div></div>
+        ${haAppsCard()}
         ${hid.length ? `<div class="sect"><span class="ms">visibility_off</span>Hidden apps · press OK to show again</div>
         <div class="appsgrid">${hid.map(a => `<div class="tilew" tabindex="0" data-f data-k="hid-${esc(a.id)}" data-act="unhide:app:${esc(a.id)}">${tileHTML(a)}<div class="nm">${esc(a.name)}</div></div>`).join('')}</div>` : ''}`;
     },
@@ -496,6 +500,8 @@
         return pollHA();
       }
       case 'cam': return openCam(x);
+      case 'haapp': return haApp(x);
+      case 'halink': return toast('Open Configuration on your PC or phone, go to Home Assistant, and enter your server address and token', 6000);
       case 'cardsel': return toast('Hold OK (or press Menu) to move, resize or hide this card');
       case 'rsz': return resizeStep(x, +y);
       case 'profiles': return M.openProfiles && M.openProfiles();
@@ -650,7 +656,34 @@
     render(false);
     if (!$('#drawer').hidden) openDrawer();
   }
-  const SEC_NAMES = { 'weather.hero': 'Weather · Now', 'weather.hours': 'Weather · Next hours', 'weather.days': 'Weather · 7-day forecast',
+  const HA_APPS = [
+    { id: 'music', name: 'Music Assistant', icon: 'music_note', color: '#7b5cff', desc: 'Now playing and speaker control from Music Assistant' },
+    { id: 'protect', name: 'UniFi Protect', icon: 'videocam', color: '#1f6feb', desc: 'Camera feeds and person / vehicle detections' },
+    { id: 'climate', name: 'Climate', icon: 'thermostat', color: '#ff8a3d', desc: 'Thermostats and temperatures around the house' },
+    { id: 'lights', name: 'Lights', icon: 'lightbulb', color: '#e0b400', desc: 'Quick light switches and scenes' },
+  ];
+  function haAppsCard() {
+    const linked = S.ha.enabled, on = new Set(S.settings.ha_apps || []);
+    return `<div class="c hacard" data-sec="apps.ha"><h4><span class="ms">home_iot_device</span>Home Assistant<small>${linked ? (S.ha.demo ? 'Linked (demo data)' : 'Linked') : 'Not linked'}</small></h4>
+      ${linked ? '' : `<div class="banner warn"><span class="ms">info</span><div><b>These apps need a Home Assistant server on your network.</b> Music Assistant and UniFi Protect run inside Home Assistant, so they unlock once a server is linked.</div>
+        <button class="btn" tabindex="0" data-f data-k="ha-link" data-act="halink"><span class="ms">link</span>Link Home Assistant</button></div>`}
+      <div class="haapps">${HA_APPS.map(a => `<div class="haapp${linked ? '' : ' locked'}" tabindex="0" data-f data-k="haa-${a.id}" data-act="haapp:${a.id}">
+        <div class="hai" style="--c:${a.color}"><span class="ms f">${a.icon}</span></div>
+        <div class="hat"><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div>
+        <span class="hab">${!linked ? '<span class="ms">lock</span>Needs Home Assistant' : on.has(a.id) ? '<span class="ms">check_circle</span>Added · OK to remove' : '<span class="ms">add_circle</span>Add to dashboard'}</span></div>`).join('')}</div></div>`;
+  }
+  async function haApp(id) {
+    if (!S.ha.enabled) return toast('Link Home Assistant first: open Configuration on your PC or phone, then Home Assistant', 6000);
+    const on = !(S.settings.ha_apps || []).includes(id);
+    const r = await api('/api/ha/apps', { id, on });
+    if (!r.ok) return toast(r.error || 'Not changed');
+    S.settings.ha_apps = r.ha_apps;
+    const a = HA_APPS.find(x => x.id === id);
+    toast(on ? `${a.name} added to your dashboard` : `${a.name} removed`);
+    if (on) loadHA();
+    render(false); restoreFocus('haa-' + id);
+  }
+  const SEC_NAMES = { 'apps.ha': 'Apps · Home Assistant', 'weather.hero': 'Weather · Now', 'weather.hours': 'Weather · Next hours', 'weather.days': 'Weather · 7-day forecast',
     'news.breaking': 'News · Breaking', 'news.videos': 'News · Video reports', 'news.stories': 'News · Stories', 'news.local': 'News · Local',
     'cameras.cams': 'Cameras · Cameras', 'cameras.dets': 'Cameras · Detections', 'files.smb': 'Files · Network folders', 'files.dlna': 'Files · Media servers' };
   const secName = id => SEC_NAMES[id] || id;

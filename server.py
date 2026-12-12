@@ -71,6 +71,7 @@ DEFAULT_STATE = {
         "dark": True,
         "pin": "0000",
         "launch_mode": "simulate",  # simulate | live
+        "ha_apps": [],  # Home Assistant apps added from the Apps page: music, protect, climate, lights
         "browser_path": "",
         "clock_24h": False,
         "android": {"runtime": "", "avd": ""},
@@ -1041,6 +1042,18 @@ class Handler(BaseHTTPRequestHandler):
             STATUS.update({k: v for k, v in body.items() if k in ("page", "focus", "editing", "overlay")})
             broadcast({"type": "status", "status": STATUS}, role="remote")
             return self.send_json({"ok": True})
+        if p == "/api/ha/apps":  # add or remove a Home Assistant app (needs a linked Home Assistant server)
+            aid, on = str(body.get("id", "")), bool(body.get("on"))
+            if aid not in ("music", "protect", "climate", "lights"):
+                return self.send_json({"ok": False, "error": "Unknown app"}, 400)
+            if on and not STATE["ha"].get("enabled"):
+                return self.send_json({"ok": False, "error": "Link a Home Assistant server first."}, 400)
+            with _lock:
+                cur = set(STATE["settings"].get("ha_apps", []))
+                (cur.add if on else cur.discard)(aid)
+                STATE["settings"]["ha_apps"] = sorted(cur)
+            bump()
+            return self.send_json({"ok": True, "ha_apps": STATE["settings"]["ha_apps"]})
         if p == "/api/layout":  # select+hold edits made on the TV, the remote, or Configuration (per profile)
             with _lock:
                 profiles.apply_layout(profiles.get(STATE, body.get("profile")), body,

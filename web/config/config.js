@@ -648,7 +648,7 @@
       <p class="ttls">Card order and look on the TV. On the TV itself, hold OK (or press and hold) on any app or card to move or hide it.</p>
       <div class="grid g2" style="align-items:start">
       <div class="c"><h4><span class="dot"></span>Home cards</h4>${S.home_cards.map((c, i) => `<div class="row" data-i="${i}"><span class="ms" style="color:var(--a2)">${NAMES[c.id][1]}</span>
-        <div class="mt"><b>${NAMES[c.id][0]} ${NAMES[c.id][2] === 'ha' ? '<span class="tag">home assistant</span>' : ''}</b><small>${NAMES[c.id][2] === 'ha' && !S.ha.enabled ? 'Shows once the Home Assistant app is on' : c.hidden ? 'Hidden' : 'Shown'}</small></div>
+        <div class="mt"><b>${NAMES[c.id][0]} ${NAMES[c.id][2] === 'ha' ? '<span class="tag">home assistant</span>' : ''}</b><small>${NAMES[c.id][2] === 'ha' && !S.ha.enabled ? 'Shows once Home Assistant is linked and its app is added on the TV\'s Apps page' : c.hidden ? 'Hidden' : 'Shown'}</small></div>
         <button class="ib" data-do="cup" ${i === 0 ? 'disabled' : ''}><span class="ms">arrow_upward</span></button><button class="ib" data-do="cdown" ${i === S.home_cards.length - 1 ? 'disabled' : ''}><span class="ms">arrow_downward</span></button>
         ${tg(!c.hidden, 'data-do="cvis"')}</div>`).join('')}</div>
       <div class="c"><h4><span class="dot"></span>Look</h4>

@@ -520,3 +520,19 @@ html.portrait .big{font-size:2.4rem}
 .rh button:first-child{background:var(--a2)}
 .rh button.kf{box-shadow:0 0 0 .2rem #fff!important;transform:scale(1.12)}
 .rh .ms{font-size:1.5rem}
+/* Home Assistant apps card (Apps page) */
+.hacard{margin:2rem 0 1rem;padding:1.4rem 1.5rem!important;border-radius:1.7rem!important}
+.hacard .banner.warn{align-items:center}
+.hacard .banner.warn>div{flex:1;line-height:1.4}
+.hacard .banner .btn{flex:none}
+.haapps{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem}
+.haapp{display:flex;align-items:center;gap:1rem;padding:1rem 1.1rem;border-radius:1.3rem;background:var(--card2,rgba(127,127,127,.08));cursor:pointer;transition:transform .2s}
+.haapp.kf{transform:scale(1.03)}
+.haapp.locked{opacity:.55}
+.hai{width:3.4rem;height:3.4rem;border-radius:1rem;display:grid;place-items:center;background:var(--c);color:#fff;flex:none}
+.hai .ms{font-size:1.8rem}
+.hat{flex:1;min-width:0}.hat b{display:block;font-size:1.1rem}.hat small{color:var(--tx3);font-size:.9rem}
+.hab{display:flex;align-items:center;gap:.35rem;font-size:.9rem;font-weight:600;color:var(--a2);white-space:nowrap}
+.locked .hab{color:var(--tx3)}
+html.portrait .haapps{grid-template-columns:1fr}
+.hacard .btn{height:3rem;font-size:1rem;padding:0 1.3rem;border-radius:1.5rem}
