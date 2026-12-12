@@ -31,6 +31,7 @@ import android
 import appstore
 import adblock
 import cams
+import discover
 import display
 import feeds
 import ha
@@ -73,6 +74,7 @@ DEFAULT_STATE = {
         "dark": True,
         "pin": "0000",
         "launch_mode": "simulate",  # simulate | live
+        "youtube_app": "",  # default YouTube app: trailers and casts from phones go to it
         "ha_apps": [],  # Home Assistant apps added from the Apps page: music, protect, climate, lights
         "av_video": "",  # output profile id from display.py ("" = leave Windows as it is)
         "av_audio": "",
@@ -84,6 +86,7 @@ DEFAULT_STATE = {
         "units": "fahrenheit",
         "location": {"name": "", "lat": None, "lon": None},
         "weather": {"show_on_media": True, "show_on_config": True},
+        "discover": {"country": "US", "omdb_key": ""},  # OMDb key adds Metacritic scores
         "news": {
             "show_on_media": True,
             "show_on_config": True,
@@ -111,6 +114,7 @@ DEFAULT_STATE = {
         {"id": "greeting", "hidden": False},
         {"id": "weather", "hidden": False},
         {"id": "apps", "hidden": False},
+        {"id": "discover", "hidden": False},
         {"id": "news", "hidden": False},
         {"id": "thermostats", "hidden": False},
         {"id": "music", "hidden": False},
@@ -170,10 +174,7 @@ def load_state():
         STATE = copy.deepcopy(DEFAULT_STATE)
     _merge_defaults(STATE, DEFAULT_STATE)
     # make sure every built-in card exists
-    have = {c["id"] for c in STATE["home_cards"]}
-    for c in DEFAULT_STATE["home_cards"]:
-        if c["id"] not in have:
-            STATE["home_cards"].append(copy.deepcopy(c))
+    profiles.add_missing_cards(STATE["home_cards"], DEFAULT_STATE["home_cards"])
     profiles.ensure(STATE)
     save_state()
 
@@ -200,6 +201,7 @@ def public_state(pid=None):
     for h in s["network"]["hosts"]:
         h["password_set"] = bool(h.pop("password", ""))
     s["ha"].pop("token", None)
+    s["settings"]["discover"] = {"country": s["settings"].get("discover", {}).get("country", "US"), "omdb_key_set": bool(s["settings"].get("discover", {}).get("omdb_key"))}
     for a in s["apps"]:
         if a.get("wrap"):
             a["wrap"].pop("log", None)
@@ -311,11 +313,37 @@ def run_command(cmd: dict, source="remote"):
     return {"ok": False, "error": f"unknown action {action!r}"}
 
 
-def launch_app(app_id):
+def play_youtube(video_id):
+    """Hand a YouTube video to the default YouTube app (SmartTube, ReVanced and the like) when one is set."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id or ""):
+        return {"ok": False, "error": "bad video id"}
+    aid = STATE["settings"].get("youtube_app", "")
+    app = find_app(aid) if aid else None
+    live = STATE["settings"]["launch_mode"] == "live" and launcher.LIVE_CAPABLE
+    if not app or not live:
+        return {"ok": True, "mode": "inline"}
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    if app.get("type") == "android" and app.get("package"):
+        r = launch_app(app["id"])  # brings the emulator and the app to the front
+        if r.get("ok"):
+            try:
+                r = android.open_url(STATE["settings"], app["package"], url)
+            except Exception as e:  # noqa: BLE001
+                r = {"ok": False, "error": str(e)}
+        return {"ok": True, "mode": "app", "message": f"Playing in {app['name']}"} if r.get("ok") else {"ok": True, "mode": "inline"}
+    r = launch_app(app["id"], url)
+    return {"ok": r.get("ok"), "mode": "app", "message": f"Playing in {app['name']}"} if r.get("ok") else {"ok": True, "mode": "inline"}
+
+
+def launch_app(app_id, deep_url=None):
     with _lock:
         app = find_app(app_id)
     if not app:
         return {"ok": False, "error": "no such app"}
+    if deep_url and app.get("url"):  # open a title directly (from Discover), only on the app's own site
+        host = lambda u: ".".join((urlparse(u).hostname or "").split(".")[-2:])  # noqa: E731
+        if urlparse(deep_url).scheme == "https" and host(deep_url) == host(app["url"]):
+            app = dict(app, url=deep_url)
     if app["type"] == "store":
         broadcast({"type": "command", "action": "page", "value": "store"})
         return {"ok": True, "mode": "page"}
@@ -863,6 +891,26 @@ class Handler(BaseHTTPRequestHandler):
                 })
             if p == "/api/devices":
                 return self.send_json({"ok": True, "devices": devices()})
+            if p in ("/api/discover", "/api/discover/title"):  # Discover card (JustWatch catalog, ratings from every source)
+                q = {k: v[0] for k, v in qs.items()}
+                dc = STATE["settings"]["discover"]
+                apps = [{"id": a["id"], "name": a["name"]} for a in STATE["apps"] if a.get("type") not in ("store",)]
+                key, country = dc.get("omdb_key", ""), dc.get("country", "US")
+                try:
+                    if p == "/api/discover/title":
+                        return self.send_json({"ok": True, **discover.title(apps, q.get("id", ""), key, country)})
+                    src = q.get("src") if q.get("src") in discover.SOURCES else "jw"
+                    f = {k: q[k] for k in ("type", "genre", "app", "year", "sort") if q.get(k)}
+                    view = q.get("view", "home")
+                    if view == "new":
+                        r = discover.new(apps, f, src, key, country)
+                    elif view == "popular":
+                        r = discover.popular(apps, f, src, key, country, int(q.get("page", 1)))
+                    else:
+                        r = discover.home(apps, f, src, key, country)
+                    return self.send_json({"ok": True, "view": view, "src": src, "mc_key": bool(key), **r})
+                except Exception as e:  # noqa: BLE001
+                    return self.send_json({"ok": False, "error": f"Couldn't reach JustWatch ({e})"})
             if p == "/api/weather":
                 loc = STATE["settings"]["location"]
                 units = profiles.get(STATE, qs.get("profile", [None])[0]).get("prefs", {}).get("units") or STATE["settings"]["units"]
@@ -1040,11 +1088,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/command":
             return self.send_json(run_command(body, body.get("from", "remote")))
         if p == "/api/launch":
-            return self.send_json(launch_app(body.get("id")))
+            return self.send_json(launch_app(body.get("id"), body.get("url")))
         if p == "/api/close":
             return self.send_json(close_app())
         if p == "/api/status":
-            STATUS.update({k: v for k, v in body.items() if k in ("page", "focus", "editing", "overlay")})
+            STATUS.update({k: v for k, v in body.items() if k in ("page", "focus", "editing", "overlay", "disc")})
             broadcast({"type": "status", "status": STATUS}, role="remote")
             return self.send_json({"ok": True})
         if p == "/api/adblock/toggle":  # the TV's switch (and Configuration's)
@@ -1053,6 +1101,8 @@ class Handler(BaseHTTPRequestHandler):
                 r = adblock.set_on(s["adblock"], bool(body.get("on")), live)
             save_state(); bump()
             return self.send_json(r)
+        if p == "/api/discover/trailer":  # trailers play in the default YouTube app when one is set, else on the dashboard
+            return self.send_json(play_youtube(str(body.get("id", ""))))
         if p == "/api/ha/apps":  # add or remove a Home Assistant app (needs a linked Home Assistant server)
             aid, on = str(body.get("id", "")), bool(body.get("on"))
             if aid not in ("music", "protect", "climate", "lights"):
@@ -1143,7 +1193,7 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     if k == "news" and isinstance(v, dict) and "sources_off" in v:
                         prof.setdefault("prefs", {})["sources_off"] = list(v.pop("sources_off") or [])
-                    if k in ("weather", "news", "location") and isinstance(v, dict):
+                    if k in ("weather", "news", "location", "discover") and isinstance(v, dict):
                         s[k].update(v)
                     elif k in DEFAULT_STATE["settings"]:
                         s[k] = v

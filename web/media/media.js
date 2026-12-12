@@ -91,6 +91,7 @@
       case 'weather': return S.settings.weather.show_on_media;
       case 'news': return S.settings.news.show_on_media;
       case 'greeting': case 'apps': return true;
+      case 'discover': return !!CARD.discover;
       case 'thermostats': return haOn('thermostats') && HA.thermostats && HA.thermostats.length;
       case 'music': return haOn('music') && HA.music;
       case 'detections': return haOn('detections') && HA.detections;
@@ -99,7 +100,7 @@
     }
     return false;
   }
-  const SPAN = { greeting: 'span2', apps: 'span3', detections: 'span2' };
+  const SPAN = { greeting: 'span2', apps: 'span3', detections: 'span2', discover: 'span3' };
 
   function card(id, i) {
     const self = id === 'greeting' || id === 'weather';
@@ -367,14 +368,14 @@
 
   /* hooks for the page modules (weather, news, files) loaded after this file */
   const M = window.AMPM = {
-    PAGE, CARD, acts: {}, keys: [], overlays: [], closers: [], after: {},
+    PAGE, CARD, acts: {}, keys: [], overlays: [], closers: [], after: {}, mirrorOv: [], mirrorStatus: [],
     get S() { return S; }, get WX() { return WX; }, get page() { return page; },
     render: (...a) => render(...a), setCur: (...a) => setCur(...a), cur: () => cur(), go: p => go(p),
     closeOverlays: () => closeOverlays(), anyOverlay: () => anyOverlay(), restoreFocus: k => restoreFocus(k),
     saveLayout: b => saveLayout(b), overlay: v => overlay(v), mirror: MIRROR, setHidden: (...a) => setHidden(...a), secName: id => secName(id),
     pagesAll: () => { const o = S.settings.pages_hidden; S.settings.pages_hidden = []; const r = pages(); S.settings.pages_hidden = o; return r; },
     reload: async () => { await loadState(); render(); },
-    cardNames: { greeting: 'Greeting', weather: 'Weather', apps: 'Apps', news: 'Top stories', thermostats: 'Thermostats', music: 'Music', detections: 'Detections', cameras: 'Cameras', lights: 'Quick lights' },
+    cardNames: { greeting: 'Greeting', weather: 'Weather', apps: 'Apps', discover: 'Discover', news: 'Top stories', thermostats: 'Thermostats', music: 'Music', detections: 'Detections', cameras: 'Cameras', lights: 'Quick lights' },
   };
 
   // ------------------------------------------------------------------ render
@@ -729,7 +730,7 @@
     if (M.openCustom) return M.openCustom();
     const hidC = S.home_cards.filter(c => c.hidden);
     const hidA = S.apps.filter(a => a.hidden);
-    const NAMES = { greeting: 'Greeting', weather: 'Weather', apps: 'Apps', news: 'News', thermostats: 'Thermostats', music: 'Music', detections: 'Detections', cameras: 'Cameras', lights: 'Lights' };
+    const NAMES = { greeting: 'Greeting', weather: 'Weather', apps: 'Apps', discover: 'Discover', news: 'News', thermostats: 'Thermostats', music: 'Music', detections: 'Detections', cameras: 'Cameras', lights: 'Lights' };
     const ip = SYS && SYS.ips && SYS.ips[0] ? `${SYS.ips[0]}:${SYS.port}` : location.host;
     $('#dCard').innerHTML = `<h3>Dashboard settings</h3>
       <div class="d-row">Color<span class="sp"></span>${[['mint', '#2bb59a'], ['coral', '#ff8a7a'], ['blue', '#4f8cff'], ['violet', '#9a7bff']].map(([t, c]) => `<button class="sw" style="background:${c};${S.settings.theme === t ? 'box-shadow:0 0 0 3px #fff' : ''}" tabindex="0" data-f data-k="th-${t}" data-act="theme:${t}"></button>`).join('')}</div>
@@ -909,8 +910,10 @@
           if (!ov) closeOverlays();
           else if (ov.startsWith('custom:') && M.openCustom) { M.setCustomTab(ov.slice(7)); M.openCustom(); }
           else if (ov === 'profiles' && M.openProfiles) await M.openProfiles();
+          else if (M.mirrorOv.some(f => f(ov))) { /* handled by a module */ }
           else if (ov === 'hold' && st.editing) { const [, , ...nm] = st.editing.split(':'); $('#holdTitle').textContent = nm.join(':'); $('#holdMenu').hidden = false; }
         }
+        M.mirrorStatus.forEach(f => f(st));
         if (st.focus) { const el = $(`[data-k="${CSS.escape(st.focus)}"]`); if (el && el !== cur()) setCur(el); }
         return;
       }
@@ -986,6 +989,8 @@
     if (MIRROR) { const st = (await api('/api/state').catch(() => ({}))).status || {}; const ov = st.overlay || '';
       if (ov.startsWith('custom:') && M.openCustom) { mirOv = ov; M.setCustomTab(ov.slice(7)); M.openCustom(); }
       else if (ov === 'profiles' && M.openProfiles) { mirOv = ov; M.openProfiles(); }
+      else if (M.mirrorOv.some(f => f(ov))) mirOv = ov;
+      M.mirrorStatus.forEach(f => f(st));
       if (st.focus) { const el = $(`[data-k="${CSS.escape(st.focus)}"]`); if (el) setCur(el, true); } }
   })();
 })();

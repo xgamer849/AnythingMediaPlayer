@@ -181,6 +181,15 @@ def launch(settings, package):
     return rt
 
 
+def open_url(settings, package, url):
+    """Open a link inside one app (a YouTube video in SmartTube, for example)."""
+    if not re.fullmatch(r"https://[\w.-]+/[\w./?=&%-]*", url or ""):
+        return {"ok": False, "error": "bad url"}
+    rt, serial = ensure_running(settings)
+    code, out = _adb(rt, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url, "-p", package, serial=serial, timeout=30)
+    return {"ok": code == 0 and "Error" not in out, "out": out.strip()[-200:]}
+
+
 def stop(settings, package):
     rt = pick(settings)
     serial = _boot.get("serial")

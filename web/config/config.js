@@ -477,6 +477,11 @@
     return `<h1 class="ttl">Weather <em class="s">&amp;</em> News</h1>
       <p class="ttls">These work without Home Assistant. Weather comes from Open-Meteo and news from Google News; neither needs an account.</p>
       <div class="grid g2" style="align-items:start">
+      <div class="c span2"><h4><span class="dot"></span>Discover</h4>
+        <p class="muted" style="font-size:13px;line-height:1.5">The Discover card on the TV uses JustWatch for titles, services, trailers and IMDb, Rotten Tomatoes and TMDB scores. Metacritic scores need a free key from omdbapi.com (1,000 lookups a day).</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="omdbKey" placeholder="${s.discover && s.discover.omdb_key_set ? 'OMDb key saved (enter a new one to replace it)' : 'OMDb API key'}" style="flex:1;min-width:220px">
+          <select id="dCountry" style="width:auto">${['US', 'CA', 'GB', 'AU', 'DE', 'FR', 'ES', 'IT', 'NL', 'BR', 'MX', 'IN', 'JP'].map(c => `<option ${(s.discover || {}).country === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+          <button class="btn" data-do="dsave">Save</button>${s.discover && s.discover.omdb_key_set ? '<button class="btn ghost" data-do="dclear">Remove key</button>' : ''}</div></div>
       <div class="c"><h4><span class="dot"></span>Weather</h4>
         <label class="f">Location</label><div style="display:flex;gap:8px"><input id="locq" placeholder="Search a city or ZIP" value="${esc(s.location.name || '')}"><button class="btn" data-do="locsearch"><span class="ms">search</span></button></div>
         <div id="locres"></div>
@@ -498,6 +503,8 @@
   };
   after.feeds = () => {
     $('#page').onclick = async e => {
+      const dd = e.target.closest('[data-do="dsave"],[data-do="dclear"]');
+      if (dd) { const body = { country: $('#dCountry').value }; const k = $('#omdbKey').value.trim(); if (dd.dataset.do === 'dclear') body.omdb_key = ''; else if (k) body.omdb_key = k; await saveSettings({ discover: body }); return reload(); }
       const t = e.target.closest('[data-set]');
       if (t) { t.classList.toggle('on'); const [k, sub] = t.dataset.set.split('.'); await saveSettings({ [k]: { [sub]: t.classList.contains('on') } }); return reload(); }
       const u = e.target.closest('[data-u]');
@@ -643,7 +650,7 @@
   // ---- Media Dashboard layout
   R.layout = () => {
     const s = S.settings;
-    const NAMES = { greeting: ['Greeting', 'waving_hand', ''], weather: ['Weather', 'partly_cloudy_day', ''], apps: ['Apps', 'apps', ''], news: ['News', 'newspaper', ''], thermostats: ['Thermostats', 'thermostat', 'ha'], music: ['Music Assistant', 'music_note', 'ha'], detections: ['Protect detections', 'frame_person', 'ha'], cameras: ['Cameras', 'videocam', ''], lights: ['Quick lights', 'lightbulb', 'ha'] };
+    const NAMES = { greeting: ['Greeting', 'waving_hand', ''], weather: ['Weather', 'partly_cloudy_day', ''], apps: ['Apps', 'apps', ''], discover: ['Discover', 'explore', ''], news: ['News', 'newspaper', ''], thermostats: ['Thermostats', 'thermostat', 'ha'], music: ['Music Assistant', 'music_note', 'ha'], detections: ['Protect detections', 'frame_person', 'ha'], cameras: ['Cameras', 'videocam', ''], lights: ['Quick lights', 'lightbulb', 'ha'] };
     return `<h1 class="ttl">Media <em class="s">Dashboard</em></h1>
       <p class="ttls">Card order and look on the TV. On the TV itself, hold OK (or press and hold) on any app or card to move or hide it.</p>
       <div class="grid g2" style="align-items:start">

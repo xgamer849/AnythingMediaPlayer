@@ -75,13 +75,24 @@ def view(state_copy, p, default_cards):
     for a in s["apps"]:
         a["hidden"] = a["id"] in hid
     cards = [c for c in copy.deepcopy(p.get("home_cards", [])) if c.get("id") in {d["id"] for d in default_cards}]
-    have = {c["id"] for c in cards}
-    cards += [copy.deepcopy(c) for c in default_cards if c["id"] not in have]
+    add_missing_cards(cards, default_cards)
     s["home_cards"] = cards
     s["profile"] = public(p)
     s["profiles"] = [public(x) for x in state_copy.get("profiles", [])]
     s.pop("profiles_raw", None)
     return s
+
+
+def add_missing_cards(cards, default_cards):
+    """New built-in cards go right after the card they follow by default (Discover below Apps)."""
+    have = {c["id"] for c in cards}
+    for i, d in enumerate(default_cards):
+        if d["id"] in have:
+            continue
+        prev = next((default_cards[j]["id"] for j in range(i - 1, -1, -1) if default_cards[j]["id"] in have), None)
+        at = next((k + 1 for k, c in enumerate(cards) if c["id"] == prev), 0 if prev is None else len(cards))
+        cards.insert(at, copy.deepcopy(d))
+        have.add(d["id"])
 
 
 def apply_layout(p, body, known_cards, app_ids):
