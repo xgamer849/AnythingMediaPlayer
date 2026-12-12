@@ -66,6 +66,17 @@ Limits: apps that need Google Play services or Widevine DRM (Netflix, Disney+, P
 - **Select + hold** works on apps, Home cards (select a card's title, like Apps or Top stories) and sections of other pages. Home cards can be moved anywhere, including above the greeting.
 - **Remote.** The remote sits in a card with a floating bubble navbar: Remote, Tap-to-select preview (a live, non-launching view of the TV: tap something to move the TV's selection there, tap it again or press OK to open it), Shortcuts, Keyboard and Profiles.
 
+## Watching, casting and output
+
+- **Discover** (Home card below Apps): Home (Top 10 carousels per service, trending, in theaters), New (recent arrivals per day, tagged with the app) and Popular (grid). The Source button and bubbles switch between JustWatch, Rotten Tomatoes, Metacritic, IMDb and All Sources; type, genre, service and sort filters work the same for every source. A title page shows artwork, synopsis, every rating, trailers and opens the title in the app that carries it. Data comes from JustWatch's catalog; Metacritic needs a free OMDb key (Configuration > Weather & News). Lists are cached and the TV re-renders only when they change.
+- **Casting.** The Remote's cast button sends a YouTube link, a media link, or a photo, song or video; on Android you can also share to Anything Remote from other apps. The TV asks first; an accepted cast takes over the screen until it ends, Back is pressed, or a Remote's Stop. The Remote shows a banner while casting.
+- **Default YouTube app.** Hold OK (or press Menu) on a YouTube client (SmartTube, NewPipe, ReVanced and so on) and pick Make default YouTube app: casts and trailers then open in it (Live mode). Phones can cast from the YouTube app itself only to SmartTube, through its Link with TV code setting.
+- **YouTube apps** (Apps page): SmartTube, ReVanced Manager, NewPipe, Tubular and LibreTube, each from its official GitHub releases, installed on the Android emulator.
+- **Home Assistant apps.** Music Assistant, UniFi Protect, Climate and Lights are hidden until added from the Home Assistant card on the Apps page, which needs a linked server.
+- **Video & Audio** (Configuration): output profiles from 8K 240 Hz HDR down to 720p and from Atmos passthrough down to stereo, each tagged with the oldest HDMI and DisplayPort version that carries it. A scanner reads the GPU, displays, ports and sound devices and recommends a profile. In Live mode a video profile switches the display and switches back after 15 seconds unless kept.
+- **Ad blocking** (Customize menu on the TV, Configuration > System): AdGuard Home by default, Blocky or the StevenBlack hosts list as alternatives, each fetched from its official GitHub release and checked against the published checksum. The DNS engines run on 127.0.0.1:53 and this PC's adapters point at them (needs the server to run as an administrator). DNS blocking can't remove YouTube's own ads; the YouTube apps above do.
+- **Resizing cards.** Hold OK on a Home card's title and pick Resize: the side handles (or arrows) stretch or shrink it by a column, up to full width, or by a row.
+
 ## What's stubbed or limited (first version)
 
 - **Preview vs Live.** The default is Preview: launching shows a splash on the TV instead of starting anything. Turn on Live (System page) on the real media PC to start apps, run installers, and send keys/volume to Windows.
