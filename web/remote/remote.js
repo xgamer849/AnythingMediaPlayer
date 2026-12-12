@@ -153,7 +153,14 @@
     } else box.innerHTML = '';   // the preview only runs while it's on screen
     if (v === 'profiles') renderProfiles();
   }
-  function fitPreview() { const f = $('#pvw iframe'); if (f) f.style.transform = `scale(${$('#pvw').clientWidth / 1280})`; }
+  /* the preview lays the TV dashboard out for a phone held upright: 430 CSS px wide, as tall as the card allows */
+  function fitPreview() {
+    const f = $('#pvw iframe'), box = $('#pvw'); if (!f) return;
+    const k = box.clientWidth / 430;
+    f.style.height = Math.round(box.clientHeight / k) + 'px';
+    f.style.transform = `scale(${k})`;
+  }
+  new ResizeObserver(() => fitPreview()).observe($('#pvw'));
   window.addEventListener('resize', fitPreview);
   $$('#nav [data-view]').forEach(b => b.addEventListener('click', () => { buzz(); show(b.dataset.view); }));
   $('#pfBtn').addEventListener('click', () => show('profiles'));

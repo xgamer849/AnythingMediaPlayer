@@ -58,7 +58,10 @@
 <!-- settings drawer -->
 <div class="drawer" id="drawer" hidden><div class="d-card c" id="dCard"></div></div>
 
-<script>if (new URLSearchParams(location.search).has('mirror')) document.documentElement.classList.add('mirror');</script>
+<script>if (new URLSearchParams(location.search).has('mirror')) {
+  const de = document.documentElement, fit = () => de.classList.toggle('portrait', innerHeight > innerWidth);
+  de.classList.add('mirror'); fit(); addEventListener('resize', fit);
+}</script>
 <script src="/shared/core.js"></script>
 <script src="/media/media.js"></script>
 <script src="/media/media-weather.js"></script>

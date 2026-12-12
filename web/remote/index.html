@@ -64,8 +64,8 @@ body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .nav button.on{background:var(--a2);color:#fff;box-shadow:0 6px 18px -4px var(--a2)}
 .nav button:active{transform:scale(.92)}
 .nav button .pfp{font-size:14px}
-.pvw{position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#000;box-shadow:inset 0 0 0 1px var(--line)}
-.pvw iframe{position:absolute;left:0;top:0;width:1280px;height:720px;border:0;transform-origin:0 0}
+.pvw{position:relative;width:100%;border-radius:16px;overflow:hidden;background:#000;box-shadow:inset 0 0 0 1px var(--line)}
+.pvw iframe{position:absolute;left:0;top:0;width:430px;height:760px;border:0;transform-origin:0 0}
 .pvh{font-size:12px;color:var(--tx3);text-align:center;margin:10px 0 4px}
 .pvk{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:10px}
 .pvk .k{height:46px}
@@ -127,13 +127,13 @@ body:not(.w) .view[data-v=remote] .padw.cm .pad{width:100%;height:100%;aspect-ra
 body:not(.w) .view[data-v=remote] .pad .ms{font-size:clamp(30px,11cqw,44px)}
 /* preview: the TV picture, then a d-pad sized to the room that is left */
 body:not(.w) .view[data-v=preview]{container-type:size}
-.pvw{flex:none}
+.pvw{flex:1;min-height:0}
 .pvh{margin:0;flex:none;font-size:12px}
 .pvd{flex:1;min-height:0;display:flex;justify-content:center;align-items:center}
 .pvdi{height:100%;max-height:300px;aspect-ratio:1;max-width:100%;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);gap:8px}
 .pvdi .k{height:auto;border-radius:22px}.pvdi .u{grid-area:1/2}.pvdi .l{grid-area:2/1}.pvdi .o{grid-area:2/2;background:var(--a2);color:#fff;border:0;font-size:16px}.pvdi .r{grid-area:2/3}.pvdi .d{grid-area:3/2}
 .pvdi .ms{font-size:clamp(24px,5cqh,36px)}
-.pvk{margin:0;flex:none;display:flex!important;gap:8px}.pvk .k{flex:1}
+.pvk{margin:0;flex:none;display:flex!important;gap:8px}.pvk .k{flex:1;height:clamp(48px,7vh,60px)}
 .pvk .pvok{display:none;background:var(--a2);color:#fff;border:0}
 @container (max-height: 380px){.pvd{display:none}.pvk .pvok{display:flex}.pvh{display:none}}
 @container (max-height: 440px){.pvh{display:none}}
@@ -195,20 +195,10 @@ body:not(.w) .prb .pfp{font-size:clamp(22px,4.5vh,38px)}
     </div>
 
     <div class="view" data-v="preview" hidden>
-      <div class="vt">Tap to select on the TV</div>
       <div class="pvw" id="pvw"></div>
-      <div class="pvh">Tap anything to move the TV's selection there. Tap it again, or OK, to open it on the TV. <span class="ms" style="font-size:14px;vertical-align:-2px">more_horiz</span> opens Move / Hide for the selected item.</div>
-      <div class="pvd"><div class="pvdi">
-        <button class="k u" data-a="up"><span class="ms">keyboard_arrow_up</span></button>
-        <button class="k l" data-a="left"><span class="ms">keyboard_arrow_left</span></button>
-        <button class="k o" data-a="ok" data-hold="ok_hold">OK</button>
-        <button class="k r" data-a="right"><span class="ms">keyboard_arrow_right</span></button>
-        <button class="k d" data-a="down"><span class="ms">keyboard_arrow_down</span></button>
-      </div></div>
       <div class="pvk">
         <button class="k" data-a="back"><span class="ms">arrow_back</span></button>
         <button class="k" data-a="home"><span class="ms">home</span></button>
-        <button class="k pvok" data-a="ok" data-hold="ok_hold">OK</button>
         <button class="k" data-a="ok_hold" title="Options: Move / Hide the selected item"><span class="ms">more_horiz</span></button>
         <button class="k" data-a="vol_down" data-repeat><span class="ms">volume_down</span></button>
         <button class="k" data-a="vol_up" data-repeat><span class="ms">volume_up</span></button>

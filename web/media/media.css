@@ -473,3 +473,39 @@ html.mirror .an{opacity:1!important;transform:none!important;animation:none!impo
 #vcur.tap::after{content:'';position:absolute;left:.2rem;top:.1rem;width:1.6rem;height:1.6rem;margin:-.8rem 0 0 -.8rem;border-radius:50%;border:.2rem solid var(--a2);animation:vtap .4s ease-out forwards}
 @keyframes vtap{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
 html.mirror #vcur{display:none}
+
+/* Remote preview held upright: the TV dashboard re-flowed for a phone, with larger text */
+html.mirror.portrait{font-size:calc(100vw / 30)}
+html.portrait .app{flex-direction:column}
+html.portrait .rail{flex-direction:row;width:auto;height:4rem;margin:.7rem .7rem 0;padding:0 .6rem;justify-content:space-between;overflow:hidden}
+html.portrait .rail .ind,html.portrait .rail .logo,html.portrait .rail .sp,html.portrait .rail .tip{display:none}
+html.portrait .rail .it{width:3rem;height:3rem}
+html.portrait .rail .it.on{background:var(--a2);color:#fff}
+html.portrait .main{padding:.7rem .7rem .7rem}
+html.portrait .top{height:auto;flex-wrap:wrap;gap:.5rem}
+html.portrait .crumb small,html.portrait .clock{display:none}
+html.portrait .top .r{gap:.4rem}
+html.portrait .top .pill{height:2.4rem;padding:0 .7rem;font-size:.9rem}
+html.portrait .top #remPill{display:none}
+html.portrait .ttl{font-size:1.8rem}
+html.portrait .pg{padding:.6rem 0 1.5rem}
+html.portrait .home{grid-template-columns:1fr;gap:.9rem}
+html.portrait .span2,html.portrait .span3{grid-column:auto}
+html.portrait .pg *{grid-column:auto!important;grid-row:auto!important}
+html.portrait .pg>div>div:not(.appsgrid):not(.store):not(.campg):not(.bubs):not(.hues):not(.pfpg),
+html.portrait .npg,html.portrait .wpg{grid-template-columns:1fr!important}
+html.portrait .appsgrid,html.portrait .store,html.portrait .campg{grid-template-columns:repeat(2,1fr)!important}
+html.portrait .d-card.cz{width:94vw;max-height:calc(100vh - 2rem)}
+html.portrait .czrow{grid-template-columns:1fr}
+html.portrait .wheel{margin:0 auto}
+html.portrait .m-card,html.portrait .sheet-card{width:94vw!important;max-width:none}
+html.portrait .home{grid-template-columns:minmax(0,1fr)}
+html.portrait .card-wrap,html.portrait .card-wrap>.c{min-width:0;overflow:hidden}
+html.portrait .stats,html.portrait .fil{flex-wrap:wrap}
+html.portrait .ticker{overflow:hidden}
+html.portrait .days{grid-template-columns:repeat(4,1fr)!important}
+html.portrait .appsrow{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-flow:row!important;gap:.6rem}
+html.portrait .appsrow .tilew,html.portrait .appsgrid .tilew{font-size:.8rem}
+html.portrait .appsgrid,html.portrait .store,html.portrait .campg{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+html.portrait .dets,html.portrait .thl{grid-template-columns:repeat(2,1fr)!important}
+html.portrait .big{font-size:2.4rem}
