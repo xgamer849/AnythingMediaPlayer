@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import android
 import appstore
 import cams
+import display
 import feeds
 import ha
 import launcher
@@ -71,7 +72,9 @@ DEFAULT_STATE = {
         "dark": True,
         "pin": "0000",
         "launch_mode": "simulate",  # simulate | live
-        "ha_apps": [],  # Home Assistant apps added from the Apps page: music, protect, climate, lights
+        "ha_apps": [],
+        "av_video": "",  # output profile id from display.py ("" = leave Windows as it is)
+        "av_audio": "",  # Home Assistant apps added from the Apps page: music, protect, climate, lights
         "browser_path": "",
         "clock_24h": False,
         "android": {"runtime": "", "avd": ""},
@@ -1086,6 +1089,26 @@ class Handler(BaseHTTPRequestHandler):
         # ----- Configuration Dashboard only
         if self.need_auth():
             return
+        if p == "/api/display/scan":  # what this PC's GPU, ports and displays can do, and the profiles
+            info = display.scan()
+            info["audio_profiles"] = display.audio_list()
+            info["chosen"] = {"video": s.get("av_video", ""), "audio": s.get("av_audio", "")}
+            return self.send_json({"ok": True, **info})
+        if p == "/api/display/apply":
+            r = {"ok": True}
+            with _lock:
+                if "audio" in body:
+                    s["av_audio"] = str(body["audio"])
+                if "video" in body:
+                    vid = str(body["video"])
+                    live = s["launch_mode"] == "live" and launcher.LIVE_CAPABLE
+                    r = display.apply_video(vid, live) if vid else {"ok": True}
+                    if r.get("ok"):
+                        s["av_video"] = vid
+            save_state()
+            return self.send_json(r)
+        if p == "/api/display/keep":
+            return self.send_json(display.keep_pending_cancel())
         if p == "/api/settings":
             with _lock:
                 if "pin" in body:

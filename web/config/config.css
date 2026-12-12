@@ -143,3 +143,12 @@ details summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
 .pfpo{border:0;background:var(--card2);border-radius:16px;padding:8px;cursor:pointer;display:grid;place-items:center}
 .pfpo .pfp{font-size:16px}.pfpo.on{box-shadow:0 0 0 2px var(--a2)}
 .chip{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:15px;background:var(--a3);color:var(--a);font:600 12px Inter}
+/* Video & Audio */
+.avp.on{background:var(--a3);border-radius:12px;padding-left:8px;padding-right:8px}
+.avp.dim .mt b,.avp.dim .ms{opacity:.55}
+.avp .mt small.wrap{white-space:normal}
+.avrec,.avkeep{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--a3)}
+.avrec>div,.avkeep>div{flex:1}.avrec b,.avkeep b{display:block}.avrec small,.avkeep small{color:var(--tx3);font-size:12px}
+.avrec .ms,.avkeep .ms{color:var(--a);font-size:26px}
+.avkeep{margin:0 0 16px}
+@media (max-width:800px){.avscan .g2{grid-template-columns:1fr}}

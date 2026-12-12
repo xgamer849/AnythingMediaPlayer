@@ -19,7 +19,7 @@
   const PAGES = [
     ['overview', 'space_dashboard', 'Overview'], ['apps', 'apps', 'Apps'], ['wrapper', 'deployed_code', 'App Wrapper'],
     ['store', 'shop', 'Google Play'], ['shortcuts', 'settings_remote', 'Remote Shortcuts'], ['ha', 'home_iot_device', 'Home Assistant'], ['cams', 'videocam', 'Cameras'], ['network', 'lan', 'Network & Files'],
-    ['feeds', 'partly_cloudy_day', 'Weather & News'], ['layout', 'dashboard_customize', 'Media Dashboard'], ['profiles', 'group', 'Profiles'], ['system', 'settings', 'System'],
+    ['feeds', 'partly_cloudy_day', 'Weather & News'], ['layout', 'dashboard_customize', 'Media Dashboard'], ['profiles', 'group', 'Profiles'], ['av', 'settings_input_hdmi', 'Video & Audio'], ['system', 'settings', 'System'],
   ];
   const ICONS = ['movie', 'video_library', 'live_tv', 'tv', 'smart_display', 'music_note', 'radio', 'sports_esports', 'videogame_asset', 'sports_soccer', 'travel_explore', 'public', 'newspaper', 'partly_cloudy_day', 'home', 'lightbulb', 'videocam', 'thermostat', 'bolt', 'star', 'favorite', 'auto_awesome', 'apps', 'power_settings_new', 'volume_up', 'pause', 'nightlight', 'child_care', 'school', 'fitness_center'];
   const KEYS = [['home', 'Home'], ['back', 'Back'], ['playpause', 'Play / pause'], ['mute', 'Mute'], ['vol_up', 'Volume up'], ['vol_down', 'Volume down'], ['menu', 'Menu']];
@@ -738,6 +738,66 @@
   };
 
   // ---- System
+  // ------------------------------------------------------------------ video & audio output
+  let AV = null, avBusy = false, avKeep = 0;
+  R.av = () => {
+    if (!AV && !avBusy) { avBusy = true; api('/api/display/scan', {}).then(r => { avBusy = false; AV = r; if (page === 'av') render(); }); }
+    const rec = AV && AV.recommended || {}, ch = AV && AV.chosen || {};
+    const gpu = AV ? (AV.gpus || []).filter(g => g.w).concat((AV.gpus || []).filter(g => !g.w)) : [];
+    const scanCard = !AV ? `<div class="c"><h4><span class="dot"></span>Scanning this PC…</h4><p class="muted">Reading the graphics card, displays, ports and sound devices.</p></div>`
+      : `<div class="c avscan"><h4><span class="dot"></span>This PC's hardware<button class="btn ghost sm" data-do="rescan" style="margin-left:auto"><span class="ms">refresh</span>Scan again</button></h4>
+        <div class="grid g2">
+          <div>${gpu.map(g => `<div class="row"><span class="ms">memory</span><div class="mt"><b>${esc(g.name)}</b><small>${g.w ? `Now ${g.w}×${g.h} at ${g.hz} Hz · ` : 'Not driving a display · '}driver ${esc(g.driver || '?')}</small></div></div>`).join('')}
+            <div class="row"><span class="ms">developer_board</span><div class="mt"><b>${esc((AV.cpu || '').trim())}</b><small>${Math.round((AV.ram || 0) / 2 ** 30)} GB memory</small></div></div></div>
+          <div>${(AV.monitors || []).map(m => `<div class="row"><span class="ms">${/HDMI/.test(m.port) ? 'settings_input_hdmi' : 'tv'}</span><div class="mt"><b>${esc(m.name || 'Display')} <span class="tag">${esc(m.port)}</span></b><small>${esc(m.maker || '')}</small></div></div>`).join('') || '<p class="muted">No displays reported.</p>'}
+            ${AV.max ? `<div class="row"><span class="ms">aspect_ratio</span><div class="mt"><b>Best mode offered: ${AV.max.w}×${AV.max.h} at ${AV.max.hz} Hz</b><small>The ceiling is whatever the weakest of the graphics card, port, cable and TV allows</small></div></div>` : ''}</div>
+        </div>
+        <div class="avrec"><span class="ms">recommend</span><div><b>Recommended: ${esc((AV.video.find(v => v.id === rec.video) || {}).label || 'no profile matched')}${rec.audio ? ' · ' + esc((AV.audio_profiles.find(a => a.id === rec.audio) || {}).label) : ''}</b>
+          <small>The strongest profile this display offers right now${rec.port ? `, over ${esc(rec.port)}` : ''}. A profile marked "not offered" needs a newer port, cable or TV.</small></div>
+          ${rec.video ? `<button class="btn" data-do="avrec">Use recommended</button>` : ''}</div></div>`;
+    const vrow = v => {
+      const on = ch.video === v.id, sup = v.supported;
+      return `<div class="row avp${on ? ' on' : ''}${sup === false ? ' dim' : ''}"><span class="ms">${v.hdr ? 'hdr_on' : 'hd'}</span>
+        <div class="mt"><b>${esc(v.label)} ${v.id === rec.video ? '<span class="tag">recommended</span>' : ''} ${sup === false ? '<span class="tag warn">not offered</span>' : ''}</b>
+        <small>${v.w}×${v.h} · ${esc(v.color)} · about ${v.gbps} Gbps</small><small>Needs ${esc(v.hdmi)} or ${esc(v.dp)}</small></div>
+        <button class="btn ${on ? '' : 'ghost'} sm" data-av="video" data-id="${v.id}" ${on ? 'disabled' : ''}>${on ? 'In use' : 'Use'}</button></div>`;
+    };
+    const arow = a => {
+      const on = ch.audio === a.id;
+      return `<div class="row avp${on ? ' on' : ''}"><span class="ms">${a.id === 'atmos' ? 'surround_sound' : a.id === 'stereo' ? 'speaker' : 'speaker_group'}</span>
+        <div class="mt"><b>${esc(a.label)} ${a.id === rec.audio ? '<span class="tag">recommended</span>' : ''}</b><small class="wrap">${esc(a.detail)}</small><small>Needs ${esc(a.hdmi)} or ${esc(a.dp)}</small></div>
+        <button class="btn ${on ? '' : 'ghost'} sm" data-av="audio" data-id="${a.id}" ${on ? 'disabled' : ''}>${on ? 'In use' : 'Use'}</button></div>`;
+    };
+    return `<h1 class="ttl">Video &amp; Audio</h1>
+      <p class="ttls">Output profiles run from strongest to weakest, up to 8K at 240 Hz. Each one lists the oldest HDMI or DisplayPort version that can carry it. ${S.settings.launch_mode === 'live' ? 'Picking a video profile switches the TV right away and switches back after 15 seconds unless you keep it.' : 'In Preview mode, picks are saved and take effect when Live mode is on.'}</p>
+      ${avKeep ? `<div class="c avkeep"><span class="ms">timer</span><div><b>Keep this display mode?</b><small>Switching back in <span id="avT">${avKeep}</span> seconds.</small></div><button class="btn" data-do="avkeep">Keep it</button></div>` : ''}
+      ${scanCard}
+      <div class="grid g2" style="align-items:start;margin-top:16px">
+        <div class="c"><h4><span class="dot"></span>Video profiles</h4>${AV ? AV.video.map(vrow).join('') : '<p class="muted">Loading…</p>'}</div>
+        <div class="c"><h4><span class="dot"></span>Audio profiles</h4>${AV ? AV.audio_profiles.map(arow).join('') : '<p class="muted">Loading…</p>'}
+          <p class="muted" style="font-size:12px;line-height:1.5;margin-top:10px">Passthrough needs a receiver or soundbar that decodes Dolby Atmos or DTS:X. When the TV sits between the PC and the receiver, the TV and receiver need eARC.</p></div>
+      </div>`;
+  };
+  let avTimer = null;
+  after.av = () => {
+    $('#page').onclick = async e => {
+      const b = e.target.closest('[data-av],[data-do]'); if (!b) return;
+      if (b.dataset.do === 'rescan') { AV = null; return render(); }
+      if (b.dataset.do === 'avkeep') { await api('/api/display/keep', {}); avKeep = 0; clearInterval(avTimer); toast('Kept'); return render(); }
+      const body = b.dataset.do === 'avrec' ? { video: AV.recommended.video, audio: AV.recommended.audio } : { [b.dataset.av]: b.dataset.id };
+      const r = await api('/api/display/apply', body);
+      if (!r.ok) return toast(r.error || 'Not changed');
+      toast(r.message || 'Saved');
+      if (body.video) AV.chosen.video = body.video;
+      if (body.audio) AV.chosen.audio = body.audio;
+      if (r.applied) {
+        avKeep = r.revert_in; clearInterval(avTimer);
+        avTimer = setInterval(() => { avKeep--; const t = $('#avT'); if (t) t.textContent = avKeep; if (avKeep <= 0) { clearInterval(avTimer); AV = null; render(); } }, 1000);
+      }
+      render();
+    };
+  };
+
   R.system = () => {
     const s = S.settings;
     const ips = SYS ? SYS.ips : [];
