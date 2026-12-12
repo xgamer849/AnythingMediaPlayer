@@ -124,10 +124,11 @@
     $('#ed').hidden = !mode;
     if (!mode) return;
     $('#edN').textContent = rest.join(':');
-    $('#edT').textContent = mode === 'move' ? 'Move it with the arrows, then Done' : 'Options';
+    $('#edT').textContent = mode === 'move' ? 'Move it with the arrows, then Done' : mode === 'resize' ? 'Stretch or shrink it with the arrows, then Done' : 'Options';
     $('#edMenu').hidden = mode !== 'menu';
-    $('#edMove').hidden = mode !== 'move';
+    $('#edMove').hidden = mode !== 'move' && mode !== 'resize';
     $('[data-ed="hold-move"]').hidden = kind === 'sec';
+    $('#edResize').hidden = kind !== 'card';
   }
   $$('#ed [data-ed]').forEach(b => b.addEventListener('click', async () => { await send('select', b.dataset.ed); send('ok'); }));
   $$('#ed [data-mv]').forEach(b => b.addEventListener('click', () => send(b.dataset.mv)));

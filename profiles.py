@@ -94,7 +94,9 @@ def apply_layout(p, body, known_cards, app_ids):
         (s.add if hid else s.discard)(aid)
         p["apps_hidden"] = sorted(s)
     if "home_cards" in body:
-        p["home_cards"] = [{"id": c["id"], "hidden": bool(c.get("hidden"))} for c in body["home_cards"] if c.get("id") in known_cards]
+        p["home_cards"] = [dict({"id": c["id"], "hidden": bool(c.get("hidden"))},
+                                **{k: max(1, min(3, int(c[k]))) for k in ("w", "h") if isinstance(c.get(k), (int, float))})
+                           for c in body["home_cards"] if c.get("id") in known_cards]
     if "news_sources_off" in body:
         pr["sources_off"] = [str(x) for x in body["news_sources_off"]][:300]
     if "pages_hidden" in body:

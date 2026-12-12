@@ -105,8 +105,52 @@
     if (!self) inner = inner.replace(/^\s*<h4>/, `<h4 class="ch" tabindex="0" data-f data-k="cardh-${id}" data-act="cardsel:${id}">`);
     const act = id === 'weather' ? 'page:weather' : id === 'greeting' ? 'page:news' : '';
     const cls = id === 'greeting' ? 'c hero greet' : id === 'weather' ? 'c wxc' : id === 'news' ? 'c newsc' : 'c';
-    return `<div class="card-wrap ${SPAN[id] || ''} an" style="--i:${i}" data-card="${id}" data-hold="card:${id}">
-      <div class="${cls}" ${self ? `tabindex="0" data-f data-k="card-${id}" data-act="${act}"` : ''} data-slot="${id}">${inner}</div></div>`;
+    const sz = cardSize(id);
+    const handles = resize && resize.id === id ? ['top', 'right', 'bottom', 'left'].map(s => {
+      const out = { top: 'expand_less', right: 'chevron_right', bottom: 'expand_more', left: 'chevron_left' }[s];
+      const inn = { top: 'expand_more', right: 'chevron_left', bottom: 'expand_less', left: 'chevron_right' }[s];
+      return `<div class="rh rh-${s}"><button tabindex="0" data-f data-k="rs-${s}-grow" data-act="rsz:${s}:1" title="Stretch"><span class="ms">${out}</span></button><button tabindex="0" data-f data-k="rs-${s}-shrink" data-act="rsz:${s}:-1" title="Shrink"><span class="ms">${inn}</span></button></div>`;
+    }).join('') : '';
+    return `<div class="card-wrap an${resize && resize.id === id ? ' sizing' : ''}" style="--i:${i};grid-column:span ${sz.w};grid-row:span ${sz.h};--rows:${sz.h}" data-card="${id}" data-hold="card:${id}">
+      <div class="${cls}" ${self ? `tabindex="0" data-f data-k="card-${id}" data-act="${act}"` : ''} data-slot="${id}">${inner}</div>${handles}</div>`;
+  }
+  /* card size in grid columns (1-3) and rows (1-3), per profile */
+  function cardSize(id) {
+    const c = (S.home_cards || []).find(x => x.id === id) || {};
+    const w0 = { span2: 2, span3: 3 }[SPAN[id]] || 1;
+    return { w: c.w || w0, h: c.h || 1 };
+  }
+  let resize = null;
+  function resizeStep(side, d) {
+    const c = S.home_cards.find(x => x.id === resize.id); if (!c) return;
+    const sz = cardSize(c.id);
+    const horiz = side === 'left' || side === 'right';
+    const v = (horiz ? sz.w : sz.h) + d;
+    if (v > 3) return toast(horiz ? 'It already spans the full width' : 'It can\'t get taller than 3 rows');
+    if (v < 1) return toast(horiz ? 'It\'s already as narrow as it gets' : 'It\'s already 1 row tall');
+    c.w = sz.w; c.h = sz.h; c[horiz ? 'w' : 'h'] = v;
+    const k = cur() && cur().dataset.k;
+    render(false);
+    const el = (k && $(`[data-k="${CSS.escape(k)}"]`)) || $(`[data-k="rs-${side}-grow"]`);
+    if (el) setCur(el);
+  }
+  function startResize(t) {
+    resize = { id: t.id, name: t.name, k: t.k };
+    render(false);
+    setCur($('[data-k="rs-right-grow"]'));
+    $('#moveBar').innerHTML = '<span class="ms">aspect_ratio</span> Arrows stretch or shrink the card, or pick a handle. Press OK when done';
+    $('#moveBar').hidden = false;
+    editing('resize', t.name, 'card');
+  }
+  function endResize() {
+    const r = resize; resize = null;
+    $('#moveBar').hidden = true;
+    $('#moveBar').innerHTML = '<span class="ms">open_with</span> Use the arrows to move it, then press OK';
+    editing('');
+    render(false);
+    saveLayout({ home_cards: S.home_cards });
+    toast('Saved');
+    restoreFocus(r && r.k);
   }
 
   const CARD = {
@@ -452,7 +496,8 @@
         return pollHA();
       }
       case 'cam': return openCam(x);
-      case 'cardsel': return toast('Hold OK to move or hide this card');
+      case 'cardsel': return toast('Hold OK (or press Menu) to move, resize or hide this card');
+      case 'rsz': return resizeStep(x, +y);
       case 'profiles': return M.openProfiles && M.openProfiles();
       case 'det': {
         const list = HA.detections.filter(d => detFilter === 'all' || d.kind === detFilter);
@@ -511,6 +556,7 @@
     $('#holdTitle').textContent = name || id;
     $('#holdHideLbl').textContent = 'Hide';
     $('#holdMenu [data-hold="move"]').hidden = kind === 'sec';
+    $('#holdMenu [data-hold="resize"]').hidden = kind !== 'card' || page !== 'home';
     $$('#holdMenu [data-hold]').forEach(b => b.dataset.act = 'hold:' + b.dataset.hold);
     $('#holdMenu').hidden = false;
     editing('menu', name || id, kind);
@@ -520,7 +566,7 @@
   /* tell the Remote that the Move / Hide menu or move mode is up, so it can show matching buttons */
   let editNow = '';
   function editing(mode, name, kind) {
-    const v = mode ? `${mode}:${kind === 'sec' ? 'sec' : 'item'}:${name || ''}` : '';
+    const v = mode ? `${mode}:${kind || 'item'}:${name || ''}` : '';
     if (MIRROR || v === editNow) return;
     editNow = v;
     api('/api/status', { editing: v }).catch(() => {});
@@ -532,6 +578,7 @@
     if (!t) return;
     if (x === 'cancel') return restoreFocus(t.k);
     if (x === 'hide') { setHidden(t.kind, t.id, true); toast(`${t.name} hidden. Restore it from Customize > Layout.`); return; }
+    if (x === 'resize') return startResize(t);
     if (x === 'move') {
       if (t.kind === 'app' && page === 'home' && $(`[data-card="apps"]`) == null) return;
       move = { kind: t.kind, id: t.id };
@@ -713,6 +760,10 @@
     document.body.classList.add('nocur');
     for (const h of M.keys) if (h(action, value)) return;  // player / viewer / page extensions
     if (!$('#launch').hidden && !['back', 'home'].includes(action)) return; // app is in front
+    if (resize) {
+      if (['up', 'down', 'left', 'right'].includes(action)) return resizeStep({ up: 'bottom', down: 'bottom', left: 'right', right: 'right' }[action], action === 'right' || action === 'down' ? 1 : -1);
+      if (['ok', 'back', 'home', 'ok_hold', 'menu'].includes(action)) { const c = cur(); if (action === 'ok' && c && c.dataset.act && c.dataset.act.startsWith('rsz:')) return act(c); return endResize(); }
+    }
     if (move) {
       if (['up', 'down', 'left', 'right'].includes(action)) return moveStep(action);
       if (['ok', 'back', 'home', 'ok_hold'].includes(action)) return endMove();
@@ -805,6 +856,7 @@
     const el = e.target.closest('[data-f]');
     if (!el) return;
     if (move) { endMove(); return; }
+    if (resize && !el.closest('.rh')) { endResize(); return; }
     setCur(el, true);
     act(el);
   });

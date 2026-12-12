@@ -509,3 +509,14 @@ html.portrait .appsrow .tilew,html.portrait .appsgrid .tilew{font-size:.8rem}
 html.portrait .appsgrid,html.portrait .store,html.portrait .campg{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 html.portrait .dets,html.portrait .thl{grid-template-columns:repeat(2,1fr)!important}
 html.portrait .big{font-size:2.4rem}
+/* resizable home cards */
+.card-wrap{min-height:calc((var(--rows,1) - 1) * 12rem)}
+.card-wrap>.c{height:100%;box-sizing:border-box}
+.card-wrap.sizing>.c{box-shadow:0 0 0 .2rem var(--a2),0 1.5rem 3rem rgba(0,0,0,.35)!important}
+.rh{position:absolute;z-index:8;display:flex;gap:.3rem;padding:.3rem;border-radius:1.4rem;background:rgba(15,20,22,.85);backdrop-filter:blur(8px);box-shadow:0 .4rem 1.2rem rgba(0,0,0,.4)}
+.rh-top{top:-1.2rem;left:50%;transform:translateX(-50%)}.rh-bottom{bottom:-1.2rem;left:50%;transform:translateX(-50%)}
+.rh-left{left:-1.2rem;top:50%;transform:translateY(-50%);flex-direction:column}.rh-right{right:-1.2rem;top:50%;transform:translateY(-50%);flex-direction:column}
+.rh button{width:2.4rem;height:2.4rem;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer}
+.rh button:first-child{background:var(--a2)}
+.rh button.kf{box-shadow:0 0 0 .2rem #fff!important;transform:scale(1.12)}
+.rh .ms{font-size:1.5rem}
