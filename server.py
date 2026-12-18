@@ -80,6 +80,7 @@ DEFAULT_STATE = {
         "ha_apps": [],  # Home Assistant apps added from the Apps page: music, protect, climate, lights
         "av_video": "",  # output profile id from display.py ("" = leave Windows as it is)
         "av_audio": "",
+        "av_opts": {},  # the TV's Video and Audio menus (display.OPT_DEFAULTS): quality limit, decoding, sound filters, audio sync
         "adblock": {"engine": "adguard", "on": False, "prev_dns": []},  # see adblock.py
         "browser_path": "",
         "clock_24h": False,
@@ -155,7 +156,8 @@ _lock = threading.RLock()
 STATE: dict = {}
 SESSIONS: dict[str, float] = {}
 SESSION_TTL = 7 * 24 * 3600
-STATUS = {"page": "home", "app": None, "app_name": None, "since": time.time(), "cast": {"pending": None, "active": None}}
+STATUS = {"page": "home", "app": None, "app_name": None, "since": time.time(), "cast": {"pending": None, "active": None},
+          "appview": "full"}  # full | menu (the in-app menu is open) | pip (the app floats over the dashboard)
 CAST_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "casts")
 
 
@@ -316,6 +318,11 @@ def run_command(cmd: dict, source="remote"):
 
     if action == "launch":
         return launch_app(value)
+    if STATUS.get("app") and action != "home" and (STATUS.get("appview", "full") != "full" or action == "menu"):
+        # Menu opens the in-app menu on the dashboard; while it (or picture-in-picture) is up, every key drives the dashboard
+        if action in KEY_ACTIONS or action in ("page", "select", "pointer", "click", "scroll", "text"):
+            broadcast({"type": "command", "action": action, "value": value, "from": source}, role="media" if action in ("pointer", "click", "scroll", "select") else None)
+            return result
     if action == "back" and STATUS.get("app") and live and (launcher._running.get("android") or launcher._running.get("native")):
         launcher.nav_key("back")  # Back moves around inside the Android or Windows app; Home leaves it
         return result
@@ -459,10 +466,29 @@ def appstore_install(body):
     return {"ok": True}
 
 
+_scan = {"at": 0.0, "info": None}
+_scan_lock = threading.Lock()
+
+
+def av_menu(screen=None):
+    """The TV's Video and Audio menus. The hardware scan is slow on Windows, so it is kept for 10 minutes."""
+    with _scan_lock:
+        if not _scan["info"] or time.time() - _scan["at"] > 600:
+            _scan.update(info=display.scan(), at=time.time())
+        info = _scan["info"]
+    scr = None
+    if isinstance(screen, (list, tuple)) and len(screen) >= 2:
+        try:
+            scr = (int(screen[0]), int(screen[1]), bool(screen[2]) if len(screen) > 2 else False)
+        except (TypeError, ValueError):
+            scr = None
+    return display.av_menu(info, STATE["settings"], display.hdr_state(), scr)
+
+
 def close_app():
     if STATE["settings"]["launch_mode"] == "live" and launcher.LIVE_CAPABLE:
         launcher.close_running()
-    STATUS.update({"app": None, "app_name": None, "since": time.time()})
+    STATUS.update({"app": None, "app_name": None, "since": time.time(), "appview": "full"})
     broadcast({"type": "closed"})
     broadcast({"type": "status", "status": STATUS})
     return {"ok": True}
@@ -1245,7 +1271,7 @@ class Handler(BaseHTTPRequestHandler):
             if STATE["settings"]["launch_mode"] != "live" or not launcher.LIVE_CAPABLE:
                 return self.send_json({"ok": False, "error": "Opening VLC itself needs Live mode (Configuration > System). Playing in the dashboard player instead."})
             try:
-                launcher.play_in_vlc(src, vlcengine.find_vlc())
+                launcher.play_in_vlc(src, vlcengine.find_vlc(), display.vlc_args(STATE["settings"]))
             except Exception as e:  # noqa: BLE001
                 return self.send_json({"ok": False, "error": str(e)})
             STATUS.update({"app": "vlc", "app_name": "VLC", "since": time.time(), "mode": "live"})
@@ -1254,6 +1280,48 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/net/stop":
             vlcengine.stop("tx-" + str(body.get("sid", "tv"))[:16])
             return self.send_json({"ok": True})
+
+        if p == "/api/appview":  # the in-app menu or picture-in-picture moved the app's window
+            view = str(body.get("view", "full"))
+            if view not in ("full", "menu", "pip") or not STATUS.get("app"):
+                view = "full"
+            rect = body.get("rect")
+            rect = [float(v) for v in rect][:4] if isinstance(rect, list) and len(rect) == 4 else None
+            if s["launch_mode"] == "live" and launcher.LIVE_CAPABLE and STATUS.get("app"):
+                try:
+                    launcher.place_app(view, rect)
+                except Exception as e:  # noqa: BLE001
+                    print("appview:", e)
+            STATUS["appview"] = view
+            broadcast({"type": "status", "status": STATUS}, role="remote")
+            return self.send_json({"ok": True, "view": view})
+        if p == "/api/av":  # the TV's Video and Audio menus: change one setting, get the menus back
+            live = s["launch_mode"] == "live" and launcher.LIVE_CAPABLE
+            r = {"ok": True}
+            with _lock:
+                if "video" in body:
+                    vid = str(body["video"])
+                    r = display.apply_video(vid, live) if vid else {"ok": True}
+                    if r.get("ok"):
+                        s["av_video"] = vid
+                if "audio" in body:
+                    s["av_audio"] = str(body["audio"]) if body["audio"] in ("", *[a["id"] for a in display.audio_list()]) else ""
+                if body.get("opt") in display.OPT_DEFAULTS:
+                    k, v = body["opt"], body.get("value")
+                    d = display.OPT_DEFAULTS[k]
+                    opts = s.setdefault("av_opts", {})
+                    if isinstance(d, bool):
+                        opts[k] = bool(v)
+                    elif isinstance(d, int):
+                        opts[k] = max(-500, min(500, int(v or 0)))
+                    else:
+                        opts[k] = str(v or "") if str(v or "") in [q[0] for q in display.QUALITY] else ""
+            if body.get("keep"):
+                r = display.keep_pending_cancel()
+            if "hdr" in body:
+                r = display.set_hdr(bool(body["hdr"]), live)
+            save_state()
+            return self.send_json({**r, "menu": av_menu(body.get("screen"))})
 
         # ----- Configuration Dashboard only
         if self.need_auth():
