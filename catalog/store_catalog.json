@@ -1,0 +1,22 @@
+[
+  {"id": "youtube", "name": "YouTube", "package": "com.google.android.youtube.tv", "url": "https://www.youtube.com/tv", "color": "#ff0033", "icon": "smart_display", "category": "Video"},
+  {"id": "youtubetv", "name": "YouTube TV", "package": "com.google.android.youtube.tvunplugged", "url": "https://tv.youtube.com/", "color": "#cc0000", "icon": "live_tv", "category": "Live TV"},
+  {"id": "hulu", "name": "Hulu", "package": "com.hulu.livingroomplus", "url": "https://www.hulu.com/hub/home", "color": "#1ce783", "icon": "movie", "category": "Video"},
+  {"id": "peacock", "name": "Peacock", "package": "com.peacocktv.peacockandroid", "url": "https://www.peacocktv.com/watch/home", "color": "#111111", "icon": "movie", "category": "Video"},
+  {"id": "pluto", "name": "Pluto TV", "package": "tv.pluto.android", "url": "https://pluto.tv/live-tv", "color": "#fff200", "icon": "live_tv", "category": "Live TV"},
+  {"id": "crunchyroll", "name": "Crunchyroll", "package": "com.crunchyroll.crunchyroid", "url": "https://www.crunchyroll.com/", "color": "#f47521", "icon": "animation", "category": "Video"},
+  {"id": "spotify", "name": "Spotify", "package": "com.spotify.tv.android", "url": "https://open.spotify.com/", "color": "#1db954", "icon": "music_note", "category": "Music"},
+  {"id": "twitch", "name": "Twitch", "package": "tv.twitch.android.app", "url": "https://www.twitch.tv/", "color": "#9146ff", "icon": "videogame_asset", "category": "Video"},
+  {"id": "sling", "name": "Sling TV", "package": "com.sling", "url": "https://watch.sling.com/", "color": "#0f8fff", "icon": "live_tv", "category": "Live TV"},
+  {"id": "fubo", "name": "Fubo", "package": "com.fubo.firetv.screen", "url": "https://www.fubo.tv/", "color": "#e8452c", "icon": "sports_soccer", "category": "Live TV"},
+  {"id": "espn", "name": "ESPN", "package": "com.espn.score_center", "url": "https://www.espn.com/watch/", "color": "#d50a0a", "icon": "sports_football", "category": "Sports"},
+  {"id": "discovery", "name": "Discovery+", "package": "com.discovery.discoveryplus.mobile", "url": "https://www.discoveryplus.com/", "color": "#2175d9", "icon": "public", "category": "Video"},
+  {"id": "pandora", "name": "Pandora", "package": "com.pandora.android", "url": "https://www.pandora.com/", "color": "#3668ff", "icon": "radio", "category": "Music"},
+  {"id": "kanopy", "name": "Kanopy", "package": "com.kanopy", "url": "https://www.kanopy.com/", "color": "#e04e39", "icon": "local_library", "category": "Video"},
+  {"id": "fandango", "name": "Fandango at Home", "package": "air.com.vudu.air.DownloaderTablet", "url": "https://athome.fandango.com/", "color": "#3a7bd5", "icon": "theaters", "category": "Video"},
+  {"id": "philo", "name": "Philo", "package": "com.philo.philo", "url": "https://www.philo.com/", "color": "#5a3fd6", "icon": "live_tv", "category": "Live TV"},
+  {"id": "applemusic", "name": "Apple Music", "package": "com.apple.android.music", "url": "https://music.apple.com/", "color": "#fa2d48", "icon": "music_note", "category": "Music"},
+  {"id": "jellyfin", "name": "Jellyfin", "package": "org.jellyfin.androidtv", "url": "", "color": "#00a4dc", "icon": "video_library", "category": "Media server", "needs_url": true},
+  {"id": "emby", "name": "Emby", "package": "tv.emby.embyatv", "url": "", "color": "#52b54b", "icon": "video_library", "category": "Media server", "needs_url": true},
+  {"id": "kodi", "name": "Kodi", "package": "org.xbmc.kodi", "url": "", "color": "#17b2e7", "icon": "video_library", "category": "Media server", "android_only": true}
+]
