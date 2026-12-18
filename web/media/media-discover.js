@@ -107,6 +107,7 @@
     if (box) return box;
     box = document.createElement('div'); box.id = 'dscT'; box.hidden = true; box.className = 'dsc-t';
     document.body.appendChild(box);
+    box.addEventListener('click', e => { if (e.target === box) closeTitle(); });   // a click beside the card closes it
     M.overlays.push(() => !box.hidden);
     M.closers.push(() => { if (!box.hidden) { box.hidden = true; box.innerHTML = ''; D.title = null; } });
     return box;
@@ -116,11 +117,11 @@
     lastK = M.cur() && M.cur().dataset.k;
     const b = ensureBox();
     b.hidden = false;
-    b.innerHTML = '<div class="dsc-msg big"><span class="ms spin">progress_activity</span>Loading…</div>';
+    b.innerHTML = '<div class="dsc-card"><div class="dsc-msg big"><span class="ms spin">progress_activity</span>Loading…</div></div>';
     M.overlay('dsc:' + id);
     const t = await api('/api/discover/title?id=' + encodeURIComponent(id)).catch(() => ({ ok: false }));
     if (b.hidden) return;
-    if (!t.ok) { b.innerHTML = `<div class="dsc-msg big"><span class="ms">cloud_off</span>${esc(t.error || 'Couldn\'t load this title')}<br><button class="btn" tabindex="0" data-f data-k="dsc-x" data-act="dsclose">Back</button></div>`; return M.setCur($('[data-k="dsc-x"]', b)); }
+    if (!t.ok) { b.innerHTML = `<div class="dsc-card"><div class="dsc-msg big"><span class="ms">cloud_off</span>${esc(t.error || 'Couldn\'t load this title')}<br><button class="btn" tabindex="0" data-f data-k="dsc-x" data-act="dsclose">Back</button></div></div>`; return M.setCur($('[data-k="dsc-x"]', b)); }
     D.title = t;
     const s = t.scores || {};
     const ratings = Object.entries(RT).map(([k, [n, f]]) => `<div class="dsc-rt ${k}${s[k] == null ? ' na' : ''}"><b>${s[k] == null ? '–' : f(s[k])}</b><small>${n}${k === 'rt' && s.fresh ? ' · Certified Fresh' : ''}${k === 'mc' && s[k] == null && !t.has_mc_key ? ' · needs OMDb key' : ''}</small></div>`).join('');
@@ -128,7 +129,7 @@
     const watchBtns = (t.watch || []).map((w, i) => `<button class="btn dsc-w" tabindex="0" data-f data-k="dsc-w-${i}" data-act="dswatch:${esc(w.app)}:${i}"><span class="ms">${/BUY|RENT/.test(w.how) ? 'shopping_bag' : 'play_arrow'}</span>${/BUY|RENT/.test(w.how) ? 'Rent or buy on' : 'Watch on'} ${esc(appName(w.app))}</button>`).join('');
     const noWatch = t.theaters ? '<div class="dsc-note"><span class="ms">theaters</span>Only in theaters right now</div>'
       : !(t.watch || []).length ? `<div class="dsc-note"><span class="ms">info</span>${t.elsewhere && t.elsewhere.length ? 'Not on your apps. Available on ' + t.elsewhere.map(esc).join(', ') : 'Not streaming right now'}</div>` : '';
-    b.innerHTML = `<div class="dsc-bg"${t.backdrop ? ` style="background-image:url('${esc(t.backdrop)}')"` : ''}></div>
+    b.innerHTML = `<div class="dsc-card"><button class="dsc-xc" tabindex="0" data-f data-k="dsc-xc" data-act="dsclose" title="Close"><span class="ms">close</span></button><div class="dsc-bg"${t.backdrop ? ` style="background-image:url('${esc(t.backdrop)}')"` : ''}></div>
       <div class="dsc-in">
         <div class="dsc-po"${t.poster ? ` style="background-image:url('${esc(t.poster)}')"` : ''}></div>
         <div class="dsc-tx">
@@ -139,7 +140,7 @@
           <div class="dsc-acts">${watchBtns}${noWatch}</div>
           ${(t.trailers || []).length ? `<h5>Trailers</h5><div class="dsc-trs">${t.trailers.map((v, i) => `<div class="dsc-tr" tabindex="0" data-f data-k="dsc-tr-${i}" data-act="dstrailer:${i}"><div class="dsc-trp" style="background-image:url('https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg')"><span class="ms">play_circle</span></div><small>${esc(v.name)}</small></div>`).join('')}</div>` : ''}
           <button class="btn ghost dsc-x" tabindex="0" data-f data-k="dsc-x" data-act="dsclose"><span class="ms">arrow_back</span>Back</button>
-        </div></div><div class="dsc-play" hidden></div>`;
+        </div></div><div class="dsc-play" hidden></div></div>`;
     M.setCur($('[data-k="dsc-w-0"]', b) || $('[data-k="dsc-tr-0"]', b) || $('[data-k="dsc-x"]', b));
   }
   function closeTitle() {
