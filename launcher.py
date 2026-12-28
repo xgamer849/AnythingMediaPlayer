@@ -54,10 +54,10 @@ def _browser(settings):
 def launch(app, settings, root):
     close_running()
     if app["type"] in ("stream", "browser"):
+        if _open_warm(*_player(settings, root), app, app.get("url") or "about:blank"):
+            return f"Opened {app['name']}."
         exe = _browser(settings)
         profile = os.path.join(root, "data", "browser-profile")
-        if _open_warm("kiosk", app, exe, profile, app.get("url") or "about:blank"):
-            return f"Opened {app['name']}."
         cmd = [exe, "--kiosk", app.get("url") or "about:blank", f"--user-data-dir={profile}", "--no-first-run",
                "--no-default-browser-check", "--disable-features=Translate,MediaRouter", "--disable-session-crashed-bubble",
                "--autoplay-policy=no-user-gesture-required", "--disable-infobars"]
@@ -85,11 +85,14 @@ def launch(app, settings, root):
         return f"Opening {app['name']} in the Android emulator (the first start can take a minute)."
     if app["type"] == "native":
         n = app.get("native") or {}
+        web = n.get("web") or (app.get("url") if not n.get("use_store_app") else "")
+        if web and _open_warm(*_player(settings, root), app, web):
+            # Streaming services play in the player's own window rather than their Store app, which opens
+            # a separate window (with its own splash and title bar) that only goes full screen later.
+            return f"Opened {app['name']}."
         if n.get("web"):  # a web app in its own full-screen Edge app window (Edge plays DRM video)
             edge = next((b["path"] for b in find_browsers() if b["name"] == "Edge"), None) or _browser(settings)
             profile = os.path.join(root, "data", "webapps-profile")
-            if _open_warm("edge", app, edge, profile, n["web"]):
-                return f"Opened {app['name']}."
             subprocess.Popen([edge, f"--app={n['web']}", f"--user-data-dir={profile}", "--start-fullscreen", "--no-first-run",
                               "--no-default-browser-check", "--disable-features=Translate", "--autoplay-policy=no-user-gesture-required"])
         elif n.get("aumid"):
@@ -133,7 +136,15 @@ class _EmuProc:
         return None
 
 
-def _open_warm(key, app, exe, profile, url):
+def _player(settings, root):
+    """The always-ready player window: Edge when installed (it plays DRM video up to 4K), else the kiosk browser."""
+    edge = None if settings.get("browser_path") else next((b["path"] for b in find_browsers() if b["name"] == "Edge"), None)
+    if edge:
+        return "edge", edge, os.path.join(root, "data", "webapps-profile")
+    return "kiosk", _browser(settings), os.path.join(root, "data", "browser-profile")
+
+
+def _open_warm(key, exe, profile, app, url):
     """Show a web app in the parked browser window (instant, no browser window flashing up)."""
     if not LIVE_CAPABLE:
         return False
@@ -153,7 +164,7 @@ def prewarm(settings, root):
         return
     import warmweb
     try:
-        warmweb.start("kiosk", _browser(settings), os.path.join(root, "data", "browser-profile"))
+        warmweb.start(*_player(settings, root))
     except Exception:  # noqa: BLE001
         pass
 
