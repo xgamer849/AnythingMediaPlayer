@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Remote Dashboard · Anything Media Player</title>
+<meta name="theme-color" content="#0b0f10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Remote">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/shared/icon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/shared/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Instrument+Serif:ital@1&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0..1,0&display=block" rel="stylesheet">
+<link rel="stylesheet" href="/shared/theme.css">
+<style>
+html,body{overscroll-behavior:none}
+body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.wrap{max-width:460px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:16px}
+.hd{display:flex;align-items:center;gap:12px}
+.hd .lg{width:42px;height:42px;border-radius:14px;background:var(--rail);display:grid;place-items:center;color:var(--a2);flex:none}
+.hd b{font-size:16px;font-weight:600;display:block}
+.hd small{font-size:12px;color:var(--tx3);display:flex;align-items:center;gap:6px}
+.hd small i{width:7px;height:7px;border-radius:50%;background:#e5484d;display:inline-block}
+.hd small i.on{background:#30c48d;box-shadow:0 0 0 3px rgba(48,196,141,.25)}
+.hd .r{margin-left:auto;display:flex;gap:8px}
+.ib{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--tx2);display:grid;place-items:center;cursor:pointer;text-decoration:none}
+.now{display:flex;align-items:center;gap:12px;padding:12px 14px!important;border-radius:20px!important}
+.now.casting{background:color-mix(in oklab,var(--a) 30%,var(--card))!important;border-color:color-mix(in oklab,var(--a) 50%,transparent)!important}
+.now.casting .ic{background:var(--a);color:#fff}
+.now>div:nth-child(2){flex:1;min-width:0}.now b,.now small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cstop{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:18px;border:0;background:#e5484d;color:#fff;font:600 13px Inter,sans-serif;cursor:pointer;flex:none}
+.cstop[hidden]{display:none}
+.cs .csr{display:flex;gap:8px;margin-bottom:10px}.cs input{flex:1;min-width:0;height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--tx);padding:0 14px;font:500 15px Inter,sans-serif}
+.cs .csr .k{width:56px;flex:none}
+.cs .csf{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-bottom:10px;cursor:pointer}
+.cs .csh{display:block;color:var(--tx3);font-size:12px;line-height:1.45;margin:2px 2px 12px}
+.cs #castClose{width:100%}
+.now .ic{width:38px;height:38px;border-radius:12px;background:var(--a3);color:var(--a);display:grid;place-items:center}
+.now b{font-size:14px}.now small{display:block;font-size:12px;color:var(--tx3)}
+.now .x{margin-left:auto}
+.pad{position:relative;width:min(300px,78vw);aspect-ratio:1;margin:4px auto 0;border-radius:50%;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh);backdrop-filter:blur(18px)}
+.pad button{position:absolute;border:0;background:none;color:var(--tx2);display:grid;place-items:center;cursor:pointer;border-radius:50%;transition:background .15s,color .15s}
+.pad button:active,.pad button.hit{background:color-mix(in oklab,var(--a2) 22%,transparent);color:var(--tx)}
+.pad .u{left:33%;right:33%;top:3%;height:30%}.pad .d{left:33%;right:33%;bottom:3%;height:30%}
+.pad .l{top:33%;bottom:33%;left:3%;width:30%}.pad .r{top:33%;bottom:33%;right:3%;width:30%}
+.pad .ms{font-size:40px;max-width:none}
+.pad .ok{left:30%;top:30%;width:40%;height:40%;background:var(--a2)!important;color:#fff!important;font:700 18px Inter;box-shadow:0 0 0 8px color-mix(in oklab,var(--a2) 18%,transparent),0 8px 24px color-mix(in oklab,var(--a2) 55%,transparent)}
+.pad .ok:active{transform:scale(.95)}
+.pad .hint{position:absolute;left:0;right:0;bottom:-24px;text-align:center;font-size:11px;color:var(--tx3)}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.keys.media{grid-template-columns:repeat(4,1fr)}
+.k{height:54px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--tx);display:flex;align-items:center;justify-content:center;gap:6px;font:600 13px Inter;cursor:pointer;box-shadow:var(--sh);transition:transform .1s}
+.k:active,.k.hit{transform:scale(.95);background:var(--card2)}
+.k .ms{font-size:24px}
+.sec{font-size:12px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;margin-top:6px}
+.sec a{margin-left:auto;color:var(--a2);text-decoration:none;text-transform:none;letter-spacing:0;font-size:12px}
+.sc{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.s{height:76px;border-radius:20px;border:0;color:#fff;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:12px;font:600 13px Inter;cursor:pointer;text-align:left;background:linear-gradient(135deg,var(--sc),color-mix(in oklab,var(--sc) 55%,#000));box-shadow:0 8px 20px -10px var(--sc);transition:transform .1s}
+.s:active{transform:scale(.95)}
+.s .ms{font-size:24px}
+.kb{display:flex;gap:8px}
+.kb input{flex:1}
+.empty{color:var(--tx3);font-size:13px}
+/* main card + floating bubble navbar */
+.wrap{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+.hd .pf{display:flex;align-items:center;gap:8px;height:42px;padding:0 12px 0 4px;border-radius:21px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:600 13px Inter;cursor:pointer}
+.hd .pf .pfp{font-size:13px}
+.mainc{padding:18px!important;border-radius:28px!important}
+.view[hidden]{display:none!important}
+.nav{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:6px;padding:7px;border-radius:999px;background:color-mix(in oklab,var(--rail) 88%,transparent);backdrop-filter:blur(18px);box-shadow:0 14px 40px -10px rgba(0,0,0,.6);z-index:20}
+.nav button{width:52px;height:52px;border-radius:50%;border:0;background:transparent;color:rgba(255,255,255,.65);display:grid;place-items:center;cursor:pointer;transition:background .2s,color .2s,transform .15s}
+.nav button.on{background:var(--a2);color:#fff;box-shadow:0 6px 18px -4px var(--a2)}
+.nav button:active{transform:scale(.92)}
+.nav button .pfp{font-size:14px}
+.pvw{position:relative;width:100%;border-radius:16px;overflow:hidden;background:#000;box-shadow:inset 0 0 0 1px var(--line)}
+.pvw iframe{position:absolute;left:0;top:0;width:430px;height:760px;border:0;transform-origin:0 0}
+.pvh{font-size:12px;color:var(--tx3);text-align:center;margin:10px 0 4px}
+.pvk{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:10px}
+.pvk .k{height:46px}
+.profs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.prb{border:0;background:var(--card2);color:var(--tx);border-radius:20px;padding:14px 6px;display:grid;justify-items:center;gap:8px;font:600 13px Inter;cursor:pointer}
+.prb .pfp{font-size:24px}.prb.on{box-shadow:0 0 0 2px var(--a2)}.prb small{font-weight:500;color:var(--tx3);font-size:11px}
+.pinbox{text-align:center}.pinbox .pins{display:flex;gap:12px;justify-content:center;margin:14px 0}.pinbox .pins i{width:14px;height:14px;border-radius:50%;border:2px solid var(--tx3)}.pinbox .pins i.on{background:var(--a2);border-color:var(--a2)}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:260px;margin:0 auto}
+.pinpad button{height:54px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:600 20px Inter;cursor:pointer}
+.vt{font-size:12px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;margin:0 0 12px;display:flex;align-items:center}
+.vt a{margin-left:auto;color:var(--a2);text-decoration:none;text-transform:none;letter-spacing:0}
+/* Move / Hide sheet that mirrors the TV's menu */
+.ed{position:fixed;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:436px;margin:0 auto;z-index:30;padding:16px!important;border-radius:24px!important;background:color-mix(in oklab,var(--card) 92%,#000)!important;box-shadow:0 20px 50px -10px rgba(0,0,0,.7);animation:edin .2s}
+@keyframes edin{from{transform:translateY(20px);opacity:0}}
+.ed[hidden]{display:none}
+.ed .et{font-size:12px;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.ed .en{font-size:17px;font-weight:600;margin:2px 0 12px}
+.ed .eb{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}
+.ed [hidden]{display:none!important}
+.ed .mv{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(3,56px);gap:6px;justify-content:center}
+.ed .mv .k{height:56px}
+.ed .mv .ok{background:var(--a2);color:#fff;border:0}
+/* cursor mode: the dial becomes a touchpad */
+.padw{position:relative;width:min(300px,78vw);margin:4px auto 0}
+.padw .pad{margin:0;width:100%;transition:border-radius .25s}
+.cmb{position:absolute;right:-10px;top:-10px;z-index:3;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--card2);color:var(--tx2);display:grid;place-items:center;cursor:pointer;box-shadow:var(--sh);transition:background .2s,color .2s}
+.cmb.on{background:var(--a2);color:#fff;border-color:transparent}
+.cmb .ms{font-size:24px}
+.pad .tp{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--tx3);text-align:center;pointer-events:none}
+.pad .tp .ms{font-size:42px;color:var(--a2)}.pad .tp b{color:var(--tx2);font-size:14px}.pad .tp small{font-size:12px}
+.pad.cm{border-radius:32px;touch-action:none;cursor:crosshair}
+.pad.cm>button,.pad.cm .hint{display:none}
+.pad.cm .tp{display:flex}
+.pad.cm.act{background:color-mix(in oklab,var(--a2) 10%,var(--card))}
+/* widget mode: just shortcuts + small pad, for a home-screen widget web view */
+.w .now,.w .nav,.w .hd .r,.w [data-v=keyboard],.w [data-v=preview],.w [data-v=profiles]{display:none!important}
+.w .view[data-v=remote],.w .view[data-v=shortcuts]{display:block!important}
+.w .wrap{padding-bottom:20px}
+.w .padw{width:min(200px,60vw)}
+.w .pad .ms{font-size:30px}
+/* ---- fit to the phone: no page scrolling, the main card takes all the room that is left ---- */
+html{height:100%}
+body:not(.w){height:100%;overflow:hidden}
+body:not(.w) .wrap{height:100vh;height:100dvh;min-height:0;box-sizing:border-box;gap:clamp(8px,1.6vh,14px);padding-top:calc(clamp(8px,1.6vh,14px) + env(safe-area-inset-top));padding-bottom:calc(clamp(78px,11vh,96px) + env(safe-area-inset-bottom))}
+.hd>div:nth-child(2){min-width:0;flex:1}
+.hd b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd .pf{max-width:42vw}.hd .pf span:last-child{overflow:hidden;text-overflow:ellipsis}
+body:not(.w) .now{flex:none;padding:clamp(8px,1.3vh,12px) 14px!important}
+body:not(.w) .mainc{flex:1;min-height:0;display:flex;flex-direction:column;padding:clamp(12px,2vh,18px)!important}
+body:not(.w) .view{flex:1;min-height:0;display:flex;flex-direction:column;gap:clamp(8px,1.4vh,12px)}
+.vt{margin:0;flex:none}
+/* remote: the dial takes the room left after the two key rows */
+body:not(.w) .view[data-v=remote]{container-type:size;justify-content:center}
+body:not(.w) .view[data-v=remote] .padw{width:min(380px,calc(100cqw - 20px),calc(100cqh - 2*48px - 64px));margin:10px auto 18px;flex:none}
+body:not(.w) .view[data-v=remote] .pad .hint{bottom:-20px}
+body:not(.w) .view[data-v=remote] .keys{margin-top:0!important;flex:1 1 0;min-height:44px;max-height:110px}
+body:not(.w) .view[data-v=remote] .k{height:100%}
+body:not(.w) .view[data-v=remote] .padw.cm{width:100%;flex:1;min-height:0;margin:0}
+body:not(.w) .view[data-v=remote] .padw.cm .pad{width:100%;height:100%;aspect-ratio:auto}
+body:not(.w) .view[data-v=remote] .pad .ms{font-size:clamp(30px,11cqw,44px)}
+/* preview: the TV picture, then a d-pad sized to the room that is left */
+body:not(.w) .view[data-v=preview]{container-type:size}
+.pvw{flex:1;min-height:0}
+.pvh{margin:0;flex:none;font-size:12px}
+.pvd{flex:1;min-height:0;display:flex;justify-content:center;align-items:center}
+.pvdi{height:100%;max-height:300px;aspect-ratio:1;max-width:100%;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);gap:8px}
+.pvdi .k{height:auto;border-radius:22px}.pvdi .u{grid-area:1/2}.pvdi .l{grid-area:2/1}.pvdi .o{grid-area:2/2;background:var(--a2);color:#fff;border:0;font-size:16px}.pvdi .r{grid-area:2/3}.pvdi .d{grid-area:3/2}
+.pvdi .ms{font-size:clamp(24px,5cqh,36px)}
+.pvk{margin:0;flex:none;display:flex!important;gap:8px}.pvk .k{flex:1;height:clamp(48px,7vh,60px)}
+.pvk .pvok{display:none;background:var(--a2);color:#fff;border:0}
+@container (max-height: 380px){.pvd{display:none}.pvk .pvok{display:flex}.pvh{display:none}}
+@container (max-height: 440px){.pvh{display:none}}
+/* shortcuts fill the card */
+body:not(.w) .view[data-v=shortcuts] .sc{flex:1;min-height:0;grid-auto-rows:minmax(64px,1fr);overflow:auto}
+body:not(.w) .view[data-v=shortcuts] .s{height:auto;min-height:64px}
+body:not(.w) .view[data-v=shortcuts] .s .ms{font-size:clamp(24px,4vh,36px)}
+.sc .empty{grid-column:1/-1;align-self:center;text-align:center}
+/* keyboard: a big text area */
+body:not(.w) .view[data-v=keyboard] .kb{flex:1;min-height:0;flex-direction:column}
+.kb textarea{flex:1;min-height:90px;resize:none;border-radius:18px;border:1px solid var(--line);background:var(--card2);color:var(--tx);font:16px Inter;padding:14px}
+.kb .btn{height:52px;justify-content:center;gap:8px}
+/* profiles fill the card */
+body:not(.w) .view[data-v=profiles] #profs{flex:1;min-height:0;display:flex;flex-direction:column}
+body:not(.w) .profs{flex:1;grid-auto-rows:minmax(90px,1fr);align-content:stretch;overflow:auto}
+body:not(.w) .prb{align-content:center}
+body:not(.w) .prb .pfp{font-size:clamp(22px,4.5vh,38px)}
+.prb.add{background:transparent;border:2px dashed var(--line);color:var(--tx2);text-decoration:none}.prb.add .ms{font-size:clamp(26px,4.5vh,38px);color:var(--a2)}
+.pinbox{flex:1;display:flex;flex-direction:column;justify-content:center}
+.pinpad{flex:1;max-height:340px;width:100%;grid-auto-rows:1fr}.pinpad button{height:auto}
+</style>
+</head>
+<body class="amp dark" data-theme="mint">
+<div class="wrap" id="wrap">
+  <div class="hd">
+    <div class="lg"><span class="ms f">settings_remote</span></div>
+    <div><b id="dev">Media PC</b><small><i id="dot"></i><span id="conn">Connecting…</span></small></div>
+    <div class="r"><button class="ib" id="castBtn" title="Cast to the TV"><span class="ms">cast</span></button><button class="pf" id="pfBtn" title="Switch user"></button><a class="ib" href="/config" title="Configuration Dashboard"><span class="ms">tune</span></a></div>
+  </div>
+
+  <div class="c now" id="now"><div class="ic"><span class="ms f" id="nowIc">home</span></div><div><b id="nowT">Home</b><small id="nowS">Media Dashboard</small></div>
+    <button class="ib x" id="closeApp" hidden title="Close app"><span class="ms">close</span></button>
+    <button class="cstop" id="castStop" hidden><span class="ms">stop_circle</span><span id="castStopL">Stop</span></button></div>
+
+  <div class="c mainc">
+    <div class="view" data-v="remote">
+      <div class="padw">
+      <button class="cmb" id="cmBtn" title="Cursor mode: use the dial area as a touchpad"><span class="ms">arrow_selector_tool</span></button>
+      <div class="pad" id="pad">
+        <button class="u" data-a="up"><span class="ms">keyboard_arrow_up</span></button>
+        <button class="l" data-a="left"><span class="ms">keyboard_arrow_left</span></button>
+        <button class="r" data-a="right"><span class="ms">keyboard_arrow_right</span></button>
+        <button class="d" data-a="down"><span class="ms">keyboard_arrow_down</span></button>
+        <button class="ok" data-a="ok" data-hold="ok_hold">OK</button>
+        <div class="hint">Hold OK to move or hide an app or card</div>
+        <div class="tp" id="tp"><span class="ms">swipe</span><b>Slide to move the cursor</b><small>Tap to click · two fingers to scroll</small></div>
+      </div>
+      </div>
+      <div class="keys" style="margin-top:34px">
+        <button class="k" data-a="back"><span class="ms">arrow_back</span>Back</button>
+        <button class="k" data-a="home"><span class="ms">home</span>Home</button>
+        <button class="k" data-a="menu"><span class="ms">menu</span>Menu</button>
+      </div>
+      <div class="keys media">
+        <button class="k" data-a="vol_down" data-repeat><span class="ms">volume_down</span></button>
+        <button class="k" data-a="mute"><span class="ms">volume_off</span></button>
+        <button class="k" data-a="vol_up" data-repeat><span class="ms">volume_up</span></button>
+        <button class="k" data-a="playpause"><span class="ms">play_pause</span></button>
+      </div>
+    </div>
+
+    <div class="view" data-v="preview" hidden>
+      <div class="pvw" id="pvw"></div>
+      <div class="pvk">
+        <button class="k" data-a="back"><span class="ms">arrow_back</span></button>
+        <button class="k" data-a="home"><span class="ms">home</span></button>
+        <button class="k" data-a="ok_hold" title="Options: Move / Hide the selected item"><span class="ms">more_horiz</span></button>
+        <button class="k" data-a="vol_down" data-repeat><span class="ms">volume_down</span></button>
+        <button class="k" data-a="vol_up" data-repeat><span class="ms">volume_up</span></button>
+      </div>
+    </div>
+
+    <div class="view" data-v="shortcuts" hidden>
+      <div class="vt">Shortcuts <a href="/config#shortcuts">Edit</a></div>
+      <div class="sc" id="sc"></div>
+    </div>
+
+    <div class="view" data-v="keyboard" hidden>
+      <div class="vt">Keyboard</div>
+      <form class="kb" id="kb"><textarea id="kbi" placeholder="Type here, then Send to put the text on the TV" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><button class="btn" type="submit"><span class="ms">send</span>Send to TV</button></form>
+    </div>
+
+    <div class="view" data-v="profiles" hidden>
+      <div class="vt">Who's watching? <a href="/config#profiles">Manage</a></div>
+      <div id="profs"></div>
+    </div>
+  </div>
+</div>
+
+<div class="c ed cs" id="castSheet" hidden>
+  <div class="et">Cast to the TV</div><div class="en">Send a YouTube link, a video, a song or a photo</div>
+  <div class="csr"><input id="castUrl" placeholder="Paste a YouTube or media link" inputmode="url" autocomplete="off"><button class="k ok" id="castGo"><span class="ms">cast</span></button></div>
+  <label class="k csf"><span class="ms">perm_media</span>Pick a photo, video or song<input type="file" id="castFile" accept="video/*,audio/*,image/*" hidden></label>
+  <small class="csh">The TV asks before it plays anything. On Android you can also share straight to Anything Remote from YouTube, Photos and other apps.</small>
+  <button class="k" id="castClose"><span class="ms">close</span>Close</button>
+</div>
+
+<div class="c ed" id="ed" hidden>
+  <div class="et" id="edT">Options</div><div class="en" id="edN"></div>
+  <div class="eb" id="edMenu">
+    <button class="k" data-ed="hold-move"><span class="ms">open_with</span>Move</button>
+    <button class="k" data-ed="hold-ytdefault" id="edYt"><span class="ms">smart_display</span><span id="edYtL">Default YouTube</span></button>
+    <button class="k" data-ed="hold-resize" id="edResize"><span class="ms">aspect_ratio</span>Resize</button>
+    <button class="k" data-ed="hold-hide"><span class="ms">visibility_off</span>Hide</button>
+    <button class="k" data-ed="hold-cancel"><span class="ms">close</span>Cancel</button>
+  </div>
+  <div class="mv" id="edMove" hidden>
+    <span></span><button class="k" data-mv="up"><span class="ms">keyboard_arrow_up</span></button><span></span>
+    <button class="k" data-mv="left"><span class="ms">keyboard_arrow_left</span></button><button class="k ok" data-mv="ok">Done</button><button class="k" data-mv="right"><span class="ms">keyboard_arrow_right</span></button>
+    <span></span><button class="k" data-mv="down"><span class="ms">keyboard_arrow_down</span></button><span></span>
+  </div>
+</div>
+
+<nav class="nav" id="nav">
+  <button data-view="remote" class="on" title="Remote"><span class="ms">settings_remote</span></button>
+  <button data-view="preview" title="Tap-to-select preview"><span class="ms">touch_app</span></button>
+  <button data-view="shortcuts" title="Shortcuts"><span class="ms">bolt</span></button>
+  <button data-view="keyboard" title="Keyboard"><span class="ms">keyboard</span></button>
+  <button data-view="profiles" id="navProf" title="Switch user"><span class="ms">account_circle</span></button>
+</nav>
+<script src="/shared/core.js"></script>
+<script src="/remote/remote.js"></script>
+</body></html>
