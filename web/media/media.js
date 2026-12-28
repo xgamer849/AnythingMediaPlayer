@@ -74,7 +74,8 @@
     const r = $('#rail');
     r.innerHTML = `<div class="ind" id="ind"></div><div class="logo"><span class="ms f">play_circle</span></div>` +
       pages().map(p => `<button class="it${p.id === page ? ' on' : ''}" tabindex="0" data-f data-k="rail-${p.id}" data-act="page:${p.id}"><span class="ms${p.id === page ? ' f' : ''}">${p.icon}</span><span class="tip">${p.label}</span></button>`).join('') +
-      `<div class="sp"></div><button class="it" tabindex="0" data-f data-k="rail-settings" data-act="settings"><span class="ms">tune</span><span class="tip">Dashboard settings</span></button>`;
+      `<div class="sp"></div><button class="it" tabindex="0" data-f data-k="rail-settings" data-act="settings"><span class="cwheel"></span><span class="tip">Configuration</span></button>` +
+      `<button class="it" tabindex="0" data-f data-k="rail-av" data-act="avopen"><span class="ms">settings</span><span class="tip">Video &amp; audio settings</span></button>`;
     requestAnimationFrame(moveInd);
   }
   function moveInd() {
@@ -430,10 +431,10 @@
 
   // ------------------------------------------------------------------ spatial navigation
   function focusables() {
-    const layer = $('.player,.iview') || (!$('#holdMenu').hidden ? $('#holdMenu') : !$('#drawer').hidden ? $('#drawer') : !$('#modal').hidden ? $('#modal') : null);
+    const layer = $('.player,.iview') || $('#appMenu:not([hidden])') || $('#dscT:not([hidden])') || (!$('#holdMenu').hidden ? $('#holdMenu') : !$('#drawer').hidden ? $('#drawer') : !$('#modal').hidden ? $('#modal') : null);
     const root = layer || document;
     return $$('[data-f]', root).filter(el => {
-      if (!layer && el.closest('.sheet,.modal,.drawer,.player,.iview')) return false;
+      if (!layer && el.closest('.sheet,.modal,.drawer,.player,.iview,.amenu,.dsc-t')) return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
@@ -551,8 +552,11 @@
       : a.type === 'android' ? 'needs an Android runtime on the media PC' : a.type === 'native' ? 'opens the Windows app full screen' : `opens ${a.url || 'it'} in the kiosk browser, full screen`;
     $('#lMsg').innerHTML = mode === 'live' ? esc(msg || 'Running') : `Preview mode: in Live mode this ${esc(what)}.`;
     $('#launch').hidden = false;
+    if (M.appView) M.appView.opened();
   }
-  function hideLaunch() { $('#launch').hidden = true; launched = null; restoreFocus(); }
+  function hideLaunch() { $('#launch').hidden = true; launched = null; if (M.appView) M.appView.closed(); restoreFocus(); }
+  /* the app covers the dashboard (not shrunk into picture-in-picture, and its in-app menu isn't open) */
+  const appFront = () => !$('#launch').hidden && !(M.appView && M.appView.active());
 
   // ------------------------------------------------------------------ select + hold
   function hold(el) {
@@ -794,7 +798,7 @@
 
   // ------------------------------------------------------------------ input
   function back() {
-    if (!$('#launch').hidden) { api('/api/close', {}); hideLaunch(); return; }
+    if (appFront()) { api('/api/close', {}); hideLaunch(); return; }
     if (move) return endMove();
     if (anyOverlay()) { const wasHold = !$('#holdMenu').hidden; closeOverlays(); if (wasHold) editing(''); restoreFocus(holdTarget && holdTarget.k); return; }
     if (page !== 'home') return go('home');
@@ -809,7 +813,7 @@
   function handle(action, value) {
     document.body.classList.add('nocur');
     for (const h of M.keys) if (h(action, value)) return;  // player / viewer / page extensions
-    if (!$('#launch').hidden && !['back', 'home'].includes(action)) return; // app is in front
+    if (appFront() && !['back', 'home'].includes(action)) return; // app is in front
     if (resize) {
       if (['up', 'down', 'left', 'right'].includes(action)) return resizeStep({ up: 'bottom', down: 'bottom', left: 'right', right: 'right' }[action], action === 'right' || action === 'down' ? 1 : -1);
       if (['ok', 'back', 'home', 'ok_hold', 'menu'].includes(action)) { const c = cur(); if (action === 'ok' && c && c.dataset.act && c.dataset.act.startsWith('rsz:')) return act(c); return endResize(); }
@@ -834,7 +838,7 @@
       case 'pointer': case 'click': case 'scroll': return pad(action, value || {});
       case 'select': {
         const el = $(`[data-k="${CSS.escape(String(value || ''))}"]`);
-        if (el) { if (anyOverlay() && !el.closest('.sheet,.modal,.drawer,.player,.iview')) closeOverlays(); setCur(el); }
+        if (el) { if (anyOverlay() && !el.closest('.sheet,.modal,.drawer,.player,.iview,.amenu')) closeOverlays(); setCur(el); }
         return;
       }
       case 'text': {
@@ -911,7 +915,7 @@
     act(el);
   });
   document.addEventListener('contextmenu', e => e.preventDefault());
-  $('#launch').addEventListener('click', () => back());
+  $('#launch').addEventListener('click', () => (M.appView && M.appView.active() ? M.appView.click() : back()));
 
   // ------------------------------------------------------------------ live events
   AMP.events(MIRROR ? 'mirror' : 'media', MIRROR ? 'Remote preview' : 'Media Dashboard', async m => {

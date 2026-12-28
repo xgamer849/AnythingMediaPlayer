@@ -111,13 +111,13 @@ def launch(app, settings, root):
     raise RuntimeError(f"Can't launch type {app['type']}")
 
 
-def play_in_vlc(src, vlc):
+def play_in_vlc(src, vlc, extra=()):
     """Live mode: real VLC, full screen on the TV. The remote's keys reach it (OK = pause, arrows = seek/volume)."""
     if not vlc:
         raise RuntimeError("VLC isn't installed on the media PC.")
     close_running()
     proc = subprocess.Popen([vlc, "--fullscreen", "--no-video-title-show", "--play-and-exit", "--video-on-top",
-                             "--no-qt-privacy-ask", "--qt-continue=0", src])
+                             "--no-qt-privacy-ask", "--qt-continue=0", *extra, src])
     _track(proc, {"id": "vlc", "name": "VLC"}, {"borderless": False, "suppress_dialogs": True, "topmost": False})
 
 
@@ -455,6 +455,81 @@ if LIVE_CAPABLE:
         for ch in text[:500]:
             _send(0, ord(ch), UNICODE)
             _send(0, ord(ch), UNICODE | KEYUP)
+
+    # ---- in-app menu and picture-in-picture: move the running app's window aside or into a floating card
+    WS_EX_TOPMOST = 0x8
+    _view = {"hwnd": None, "topmost": None}
+
+    def app_hwnd():
+        """The running app's main window (the biggest visible one), or None."""
+        if _running.get("warm"):
+            import warmweb
+            w = warmweb._w.get(_running["warm"]) or {}
+            return w.get("hwnd")
+        if _running.get("native"):
+            hs = [h for h in (_running.get("hwnds") or []) if user32.IsWindow(h) and user32.IsWindowVisible(h)]
+            if hs:
+                rects = []
+                for h in hs:
+                    r = wintypes.RECT()
+                    user32.GetWindowRect(h, ctypes.byref(r))
+                    rects.append(((r.right - r.left) * (r.bottom - r.top), h))
+                return max(rects)[1]
+            return None
+        p = _running.get("proc")
+        if p and p.pid:
+            wins = [x for x in _windows(_pids(p.pid)) if x["cls"] != "#32770"]
+            return max(wins, key=lambda x: x["area"])["hwnd"] if wins else None
+        return None
+
+    def _dashboard_hwnd():
+        for x in _windows(None):
+            t = x["title"].lower()
+            if "media dashboard" in t and "anything media player" in t:
+                return x["hwnd"]
+        return None
+
+    def _focus(hwnd):
+        if not hwnd or not user32.IsWindow(hwnd):
+            return
+        fg = user32.GetForegroundWindow()
+        a, b = user32.GetWindowThreadProcessId(fg, None), user32.GetWindowThreadProcessId(hwnd, None)
+        if a and a != b:  # only the foreground app may hand over focus: borrow its input queue
+            user32.AttachThreadInput(a, b, True)
+        user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
+        if a and a != b:
+            user32.AttachThreadInput(a, b, False)
+
+    def place_app(view, rect=None):
+        """view "full": back to full screen in front. "menu" / "pip": the app floats (topmost) in rect,
+        a fraction of the screen (x, y, w, h), and the TV dashboard comes to the front behind it."""
+        hwnd = app_hwnd()
+        if not hwnd:
+            return False
+        mon = user32.MonitorFromWindow(_dashboard_hwnd() or hwnd, MONITOR_DEFAULTTONEAREST)
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        user32.GetMonitorInfoW(mon, ctypes.byref(mi))
+        m = mi.rcMonitor
+        W, H = m.right - m.left, m.bottom - m.top
+        if _view["hwnd"] != hwnd:
+            _view.update(hwnd=hwnd, topmost=bool(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        if view == "full" or not rect:
+            _fullscreen(hwnd, _view["topmost"])
+            if not _view["topmost"]:
+                user32.SetWindowPos(hwnd, wintypes.HWND(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # NOTOPMOST, NOSIZE | NOMOVE | NOACTIVATE
+            _focus(hwnd)
+            _view.update(hwnd=None, topmost=None)
+            return True
+        x, y, w, h = (max(0.0, min(1.0, float(v))) for v in rect)
+        user32.SetWindowPos(hwnd, HWND_TOPMOST, m.left + int(x * W), m.top + int(y * H), max(160, int(w * W)), max(90, int(h * H)),
+                            0x0010 | 0x0040)  # NOACTIVATE | SHOWWINDOW
+        _focus(_dashboard_hwnd())  # the dashboard takes the remote's keys; the app stays drawn over it
+        return True
+
 else:
     def _pid_by_exe(names):
         return 0
@@ -473,6 +548,12 @@ else:
 
     def type_text(text):
         pass
+
+    def app_hwnd():
+        return None
+
+    def place_app(view, rect=None):
+        return False
 
 
 # --------------------------------------------------------------------------

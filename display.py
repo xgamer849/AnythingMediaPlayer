@@ -120,6 +120,7 @@ def scan():
             info.update(json.loads(r.stdout or "{}"))
         except Exception as e:  # noqa: BLE001
             info["error"] = str(e)
+        info["scanned"] = "error" not in info
     for k in ("gpus", "monitors", "audio"):
         v = info.get(k) or []
         info[k] = v if isinstance(v, list) else [v]
@@ -200,3 +201,171 @@ def keep_pending_cancel():
         t.cancel()
     _pending["timer"] = None
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------- HDR (Windows "advanced color")
+def _hdr_paths():
+    """[(adapterId, targetId)] of the active displays, through QueryDisplayConfig."""
+    import ctypes
+    from ctypes import wintypes as W
+
+    class LUID(ctypes.Structure):
+        _fields_ = [("LowPart", W.DWORD), ("HighPart", W.LONG)]
+
+    class SRC(ctypes.Structure):
+        _fields_ = [("adapterId", LUID), ("id", ctypes.c_uint32), ("modeInfoIdx", ctypes.c_uint32), ("statusFlags", ctypes.c_uint32)]
+
+    class TGT(ctypes.Structure):
+        _fields_ = [("adapterId", LUID), ("id", ctypes.c_uint32), ("modeInfoIdx", ctypes.c_uint32), ("outputTechnology", ctypes.c_uint32),
+                    ("rotation", ctypes.c_uint32), ("scaling", ctypes.c_uint32), ("rrNum", ctypes.c_uint32), ("rrDen", ctypes.c_uint32),
+                    ("scanLineOrdering", ctypes.c_uint32), ("targetAvailable", W.BOOL), ("statusFlags", ctypes.c_uint32)]
+
+    class PATH(ctypes.Structure):
+        _fields_ = [("sourceInfo", SRC), ("targetInfo", TGT), ("flags", ctypes.c_uint32)]
+
+    class MODE(ctypes.Structure):
+        _fields_ = [("infoType", ctypes.c_uint32), ("id", ctypes.c_uint32), ("adapterId", LUID), ("info", ctypes.c_byte * 48)]
+
+    class HEADER(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_uint32), ("size", ctypes.c_uint32), ("adapterId", LUID), ("id", ctypes.c_uint32)]
+
+    class GETINFO(ctypes.Structure):
+        _fields_ = [("header", HEADER), ("value", ctypes.c_uint32), ("colorEncoding", ctypes.c_uint32), ("bitsPerColorChannel", ctypes.c_uint32)]
+
+    class SETSTATE(ctypes.Structure):
+        _fields_ = [("header", HEADER), ("value", ctypes.c_uint32)]
+
+    u = ctypes.windll.user32
+    np_, nm = ctypes.c_uint32(), ctypes.c_uint32()
+    if u.GetDisplayConfigBufferSizes(2, ctypes.byref(np_), ctypes.byref(nm)):  # QDC_ONLY_ACTIVE_PATHS
+        return [], None
+    paths, modes = (PATH * np_.value)(), (MODE * nm.value)()
+    if u.QueryDisplayConfig(2, ctypes.byref(np_), paths, ctypes.byref(nm), modes, None):
+        return [], None
+    return [(paths[i].targetInfo.adapterId, paths[i].targetInfo.id) for i in range(np_.value)], (HEADER, GETINFO, SETSTATE)
+
+
+def hdr_state():
+    """{"supported": bool|None, "on": bool}. None = can't tell (not Windows)."""
+    if sys.platform != "win32":
+        return {"supported": None, "on": False}
+    try:
+        import ctypes
+        targets, T = _hdr_paths()
+        sup = on = False
+        for adapter, tid in targets:
+            info = T[1]()
+            info.header.type, info.header.size, info.header.adapterId, info.header.id = 9, ctypes.sizeof(T[1]), adapter, tid  # GET_ADVANCED_COLOR_INFO
+            if ctypes.windll.user32.DisplayConfigGetDeviceInfo(ctypes.byref(info)) == 0:
+                sup |= bool(info.value & 1)
+                on |= bool(info.value & 2)
+        return {"supported": sup, "on": on}
+    except Exception:  # noqa: BLE001
+        return {"supported": None, "on": False}
+
+
+def set_hdr(on, live):
+    st = hdr_state()
+    if not live or sys.platform != "win32":
+        return {"ok": True, "applied": False, "message": "Saved. HDR switches on the media PC in Live mode."}
+    if not st["supported"]:
+        return {"ok": False, "error": "This display or connection can't show HDR."}
+    import ctypes
+    targets, T = _hdr_paths()
+    done = 0
+    for adapter, tid in targets:
+        s = T[2]()
+        s.header.type, s.header.size, s.header.adapterId, s.header.id = 10, ctypes.sizeof(T[2]), adapter, tid  # SET_ADVANCED_COLOR_STATE
+        s.value = 1 if on else 0
+        done += ctypes.windll.user32.DisplayConfigSetDeviceInfo(ctypes.byref(s)) == 0
+    return {"ok": bool(done), "applied": bool(done), "message": f"HDR {'on' if on else 'off'}."} if done else {"ok": False, "error": "Windows refused to change HDR."}
+
+
+# ---------------------------------------------------------------------------- the TV's Video and Audio menus
+QUALITY = [("", "Auto", 0), ("2160", "4K", 2160), ("1440", "1440p", 1440), ("1080", "1080p", 1080), ("720", "720p", 720)]
+OPT_DEFAULTS = {"quality": "", "hwdec": True, "deint": False, "level": False, "night": False, "headphones": False, "delay": 0}
+
+
+def vlc_args(settings):
+    """VLC options from the Video and Audio menus (audio format, filters, lip sync, quality cap, decoding)."""
+    o = dict(OPT_DEFAULTS, **(settings.get("av_opts") or {}))
+    args = vlc_audio_args(settings.get("av_audio") or "")
+    filters = [f for f, k in (("normvol", "level"), ("compressor", "night"), ("headphone", "headphones")) if o.get(k)]
+    if filters:
+        args.append("--audio-filter=" + ":".join(filters))
+    if o.get("delay"):
+        args.append(f"--audio-desync={int(o['delay'])}")
+    if o.get("quality"):
+        args.append(f"--preferred-resolution={int(o['quality'])}")
+    args.append("--avcodec-hw=" + ("any" if o.get("hwdec") else "none"))
+    if o.get("deint"):
+        args += ["--deinterlace=1", "--deinterlace-mode=yadif2x"]
+    return args
+
+
+def av_menu(info, settings, hdr, screen=None):
+    """The settings shown in the TV's Video and Audio menus. Anything the hardware can't do carries "na" (the reason)
+    and is grayed out. Without a hardware scan (preview), the screen showing the dashboard stands in for the display."""
+    o = dict(OPT_DEFAULTS, **(settings.get("av_opts") or {}))
+    vids = info.get("video") or video_list()
+    port = (info.get("recommended") or {}).get("port") or ""
+    mx = info.get("max")
+    guess = not info.get("modes")
+    if guess and screen:
+        mx = {"w": screen[0], "h": screen[1], "hz": 60}
+
+    def vna(v):
+        if v.get("supported") is True:
+            return ""
+        if v.get("supported") is False or (mx and (v["w"] > mx["w"] or v["h"] > mx["h"] or v["hz"] > mx["hz"] + 1)):
+            return f"Needs {v['hdmi']} or {v['dp']}"
+        return ""
+
+    rec = (info.get("recommended") or {}).get("video")
+    res = [{"id": "", "label": "Leave as Windows has it", "note": "No change"}] + [
+        {"id": v["id"], "label": v["label"], "note": ("Recommended · " if v["id"] == rec else "") + v["color"], "na": vna(v)} for v in vids]
+    maxh = mx["h"] if mx else 0
+    quality = [{"id": q, "label": n, "na": f"Needs a {n} display" if h and maxh and h > maxh else ""} for q, n, h in QUALITY]
+    gpus = [g.get("name", "") for g in info.get("gpus") or [] if isinstance(g, dict)]
+    hdr_ok = hdr.get("supported")
+    if hdr_ok is None and screen:
+        hdr_ok = bool(screen[2])  # preview: the screen showing the dashboard
+    hdr_na = "" if hdr_ok or hdr_ok is None else "Needs an HDR display on HDMI 2.0 or DisplayPort 1.4"
+    names = " ".join(info.get("audio") or []).lower()
+    digital = bool(port and ("hdmi" in port.lower() or "displayport" in port.lower())) or any(k in names for k in ("hdmi", "display audio", "nvidia high definition", "amd high definition", "intel(r) display"))
+    known = bool(port or names)
+    fmt_na = {
+        "atmos": "" if digital else "Needs HDMI (eARC) to a receiver or soundbar that decodes Dolby Atmos / DTS:X",
+        "pcm71": "" if digital else "Needs HDMI or DisplayPort audio to a 7.1 system",
+        "pcm51": "" if digital else "Needs HDMI or DisplayPort audio to a 5.1 system",
+    }
+    audio = [{"id": a["id"], "label": a["label"], "note": a["detail"], "na": fmt_na.get(a["id"], "") if known or guess else ""} for a in audio_list()]
+    fmt = settings.get("av_audio") or ""
+    video_items = [
+        {"id": "video", "kind": "choice", "label": "Resolution and refresh rate", "value": settings.get("av_video") or "", "choices": res,
+         "help": "Changes the Windows display mode. It switches back after 15 seconds unless you keep it."},
+        {"id": "hdr", "kind": "toggle", "label": "HDR", "value": bool(hdr.get("on")), "na": hdr_na,
+         "help": "High dynamic range for HDR movies and shows (Windows HDR)."},
+        {"id": "quality", "kind": "choice", "label": "Streaming quality limit", "value": o["quality"], "choices": quality,
+         "help": "The highest quality VLC picks for adaptive streams."},
+        {"id": "hwdec", "kind": "toggle", "label": "Hardware video decoding", "value": bool(o["hwdec"]),
+         "na": "No graphics card was found" if info.get("scanned") and not gpus else "", "help": "Lets the graphics card decode video (smoother 4K, cooler PC)."},
+        {"id": "deint", "kind": "toggle", "label": "Smooth motion for live TV", "value": bool(o["deint"]),
+         "na": "" if _strong_cpu() else "Needs a faster processor (4 cores or more)", "help": "Deinterlaces broadcast TV at full frame rate (yadif 2x)."},
+    ]
+    audio_items = [
+        {"id": "audio", "kind": "choice", "label": "Sound output", "value": fmt, "choices": [{"id": "", "label": "Automatic", "note": "Whatever Windows uses"}] + audio},
+        {"id": "level", "kind": "toggle", "label": "Volume leveling", "value": bool(o["level"]), "help": "Evens out loud ads and quiet scenes."},
+        {"id": "night", "kind": "toggle", "label": "Night mode", "value": bool(o["night"]), "help": "Compresses loud effects so dialogue stays clear at low volume."},
+        {"id": "headphones", "kind": "toggle", "label": "Virtual surround for headphones", "value": bool(o["headphones"]),
+         "na": "" if fmt in ("", "stereo") else "Only with Stereo sound output", "help": "Turns surround sound into a 3D mix for headphones."},
+        {"id": "delay", "kind": "step", "label": "Audio sync", "value": int(o["delay"] or 0), "unit": "ms", "step": 50, "min": -500, "max": 500,
+         "help": "Moves the sound earlier or later to match the picture."},
+    ]
+    hw = {"gpu": ", ".join(gpus), "port": port, "display": f"{mx['w']}x{mx['h']} @ {mx['hz']} Hz" if mx else "", "guess": guess}
+    return {"video": video_items, "audio": audio_items, "hw": hw}
+
+
+def _strong_cpu():
+    import os
+    return (os.cpu_count() or 0) >= 4
